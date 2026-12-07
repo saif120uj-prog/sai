@@ -1,11 +1,16 @@
 {
   "name": "sai-discord-bot",
   "version": "1.0.0",
+  "description": "Discord bot with matching sets and profile card builder",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
   },
   "dependencies": {
+    "canvas": "^2.11.2",
     "discord.js": "^14.16.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   }
 }
