@@ -1,4 +1,4 @@
-Const {
+const {
   Client,
   GatewayIntentBits,
   SlashCommandBuilder,
@@ -22,19 +22,19 @@ async function buildProfileCard(bannerSource, avatarSource) {
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
 
-  // Base dark background
+  // الخلفية السوداء الكاملة
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 0, width, height);
 
-  // Top banner
+  // البنر العلوي
   const bannerImg = await loadImage(bannerSource);
   ctx.drawImage(bannerImg, 0, 0, width, 340);
 
-  // Lower profile section
+  // القسم السفلي الأسود
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 340, width, 180);
 
-  // Circular avatar with border ring
+  // الأفاتار الدائري مع إطار الفاصل الأسود
   const avatarRadius = 92;
   const avatarCenterX = 155;
   const avatarCenterY = 335;
@@ -60,7 +60,7 @@ async function buildProfileCard(bannerSource, avatarSource) {
   );
   ctx.restore();
 
-  // Do-not-disturb red badge on bottom-right of avatar
+  // شارة عدم الإزعاج الحمراء أسفل يمين الأفاتار
   const badgeX = avatarCenterX + 62;
   const badgeY = avatarCenterY + 62;
 
@@ -83,7 +83,7 @@ async function buildProfileCard(bannerSource, avatarSource) {
 const commands = [
   new SlashCommandBuilder()
     .setName('post-profile')
-    .setDescription('Combine a banner and avatar and post to a selected channel')
+    .setDescription('Combine a banner and avatar into a profile card and send to a channel')
     .addChannelOption((option) =>
       option
         .setName('channel')
@@ -171,7 +171,15 @@ client.on('interactionCreate', async (interaction) => {
   }
 });
 
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+});
+
 client.login(token).catch((error) => {
-  console.error('Login failed:', error);
+  console.error('Failed to login:', error);
   process.exit(1);
 });
