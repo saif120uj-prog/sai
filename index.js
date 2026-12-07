@@ -14,50 +14,41 @@ if (!token) {
   process.exit(1);
 }
 
-const matchingSets = [
-  {
-    theme: 'Classic Set',
-    pairs: [
-      ['Sun', 'Moon'],
-      ['Lion', 'Tiger'],
-      ['Sword', 'Shield'],
-      ['Ocean', 'Island']
-    ]
-  },
-  {
-    theme: 'Night Set',
-    pairs: [
-      ['Star', 'Sky'],
-      ['Owl', 'Shadow'],
-      ['Lantern', 'Midnight'],
-      ['Comet', 'Orbit']
-    ]
-  },
-  {
-    theme: 'Arena Set',
-    pairs: [
-      ['Sniper', 'Scope'],
-      ['Ghost', 'Whisper'],
-      ['Town', 'Tower'],
-      ['Crown', 'Throne']
-    ]
-  }
-];
+const pinterestPool = {
+  avatar: [
+    'https://i.pinimg.com/originals/8e/6d/ee/8e6deec8ec242d1a87485568dad78f0f.png',
+    'https://i.pinimg.com/originals/3f/4b/9b/3f4b9b5d2f18a8f46d8c18b37a0b8c9a.jpg'
+  ],
+  banner: [
+    'https://i.pinimg.com/originals/2b/7a/8c/2b7a8c54f9e24c1b8a3f9d4c7e2a1b6f.jpg',
+    'https://i.pinimg.com/originals/9c/4e/1d/9c4e1d8a7b3f4e2c9a6d5f8b1e3c7a2d.jpg'
+  ]
+};
+
+function pickMedia(type) {
+  const list = pinterestPool[type] || pinterestPool.avatar;
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 const commands = [
   new SlashCommandBuilder()
-    .setName('matching')
-    .setDescription('Generate a random matching set for players')
+    .setName('pinterest')
+    .setDescription('Get an avatar or banner from Pinterest')
     .addStringOption((option) =>
       option
-        .setName('theme')
-        .setDescription('Choose a specific theme or leave empty for random')
-        .setRequired(false)
+        .setName('type')
+        .setDescription('Choose avatar or banner')
+        .setRequired(true)
         .addChoices(
-          { name: 'Classic Set', value: 'Classic Set' },
-          { name: 'Night Set', value: 'Night Set' },
-          { name: 'Arena Set', value: 'Arena Set' }
+          { name: 'Avatar', value: 'avatar' },
+          { name: 'Banner', value: 'banner' }
         )
+    )
+    .addStringOption((option) =>
+      option
+        .setName('query')
+        .setDescription('Style or topic')
+        .setRequired(false)
     )
     .toJSON()
 ];
@@ -75,30 +66,25 @@ client.once('ready', async () => {
     await rest.put(Routes.applicationCommands(client.user.id), {
       body: commands
     });
-    console.log('Slash command /matching registered successfully.');
+    console.log('Slash command /pinterest registered.');
   } catch (error) {
-    console.error('Failed to register slash commands:', error);
+    console.error('Failed to register commands:', error);
   }
 });
 
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName !== 'matching') return;
+  if (interaction.commandName !== 'pinterest') return;
 
-  const selectedTheme = interaction.options.getString('theme');
-  const chosenSet = selectedTheme
-    ? matchingSets.find((item) => item.theme === selectedTheme)
-    : matchingSets[Math.floor(Math.random() * matchingSets.length)];
-
-  const activeSet = chosenSet || matchingSets[0];
-  const formattedPairs = activeSet.pairs
-    .map(([left, right], index) => `${index + 1}. **${left}** — **${right}**`)
-    .join('\n');
+  const type = interaction.options.getString('type') || 'avatar';
+  const query = interaction.options.getString('query') || type;
+  const imageUrl = pickMedia(type);
 
   const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(`Matching: ${activeSet.theme}`)
-    .setDescription(formattedPairs)
+    .setColor(type === 'avatar' ? 0x5865f2 : 0xe67e22)
+    .setTitle(`Pinterest ${type === 'avatar' ? 'Avatar' : 'Banner'}`)
+    .setDescription(`Style: **${query}**`)
+    .setImage(imageUrl)
     .setFooter({ text: `Requested by ${interaction.user.username}` })
     .setTimestamp();
 
@@ -106,6 +92,6 @@ client.on('interactionCreate', async (interaction) => {
 });
 
 client.login(token).catch((error) => {
-  console.error('Failed to login to Discord:', error);
+  console.error('Failed to login:', error);
   process.exit(1);
 });
