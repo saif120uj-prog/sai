@@ -15,13 +15,96 @@ if (!token) {
   process.exit(1);
 }
 
-const avatarPacks = {
-  pack1: [
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=800&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=800&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop'
-  ],
-  pack2: [
-    'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=800&auto=format&fit=crop',
-    '
+// حط هنا الصور اللي تبيها أنت بالأسماء اللي تختارها (كل اسم يمثل صورة محددة بدون خلط)
+const myImages = {
+  // مثال: 'cars': 'https://example.com/car.jpg',
+  // مثال: 'moon': 'https://example.com/moon.png',
+};
+
+const commands = [
+  new SlashCommandBuilder()
+    .setName('avatars')
+    .setDescription('Send a specific chosen image alone to a channel')
+    .addChannelOption((option) =>
+      option
+        .setName('channel')
+        .setDescription('Target text channel')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('image')
+        .setDescription('Exact image name you set in myImages')
+        .setRequired(true)
+    )
+    .toJSON()
+];
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds]
+});
+
+client.once('ready', async () => {
+  console.log(`Logged in as ${client.user.tag}`);
+  const rest = new REST({ version: '10' }).setToken(token);
+
+  try {
+    await rest.put(Routes.applicationCommands(client.user.id), {
+      body: commands
+    });
+    console.log('Slash command /avatars registered.');
+  } catch (error) {
+    console.error('Failed to register command:', error);
+  }
+});
+
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'avatars') return;
+
+  const targetChannel = interaction.options.getChannel('channel', true);
+  const chosenKey = interaction.options.getString('image', true).trim();
+  const imageUrl = myImages[chosenKey];
+
+  if (!imageUrl) {
+    await interaction.reply({
+      content: `Image "${chosenKey}" was not found in myImages.`,
+      ephemeral: true
+    });
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+
+  try {
+    const response = await fetch(imageUrl);
+    if (!response.ok) {
+      await interaction.editReply('Failed to download that image link.');
+      return;
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const file = new AttachmentBuilder(buffer, { name: `${chosenKey}.png` });
+
+    await targetChannel.send({ files: [file] });
+    await interaction.editReply(`Sent "${chosenKey}" to <#${targetChannel.id}>.`);
+  } catch (error) {
+    console.error('Send error:', error);
+    await interaction.editReply('Error sending image.');
+  }
+});
+
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+});
+
+client.login(token).catch((error) => {
+  console.error('Failed to login:', error);
+  process.exit(1);
+});
