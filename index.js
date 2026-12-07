@@ -4,7 +4,8 @@ const {
   SlashCommandBuilder,
   REST,
   Routes,
-  AttachmentBuilder
+  AttachmentBuilder,
+  ChannelType
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 
@@ -15,76 +16,25 @@ if (!token) {
   process.exit(1);
 }
 
-const guaranteedBanners = [
-  'https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200&auto=format&fit=crop'
-];
-
-const guaranteedAvatars = [
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=600&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=600&auto=format&fit=crop'
-];
-
-function pickRandom(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
-
-async function safeLoadImage(url, fallbackList) {
-  try {
-    return await loadImage(url);
-  } catch {
-    for (const fallbackUrl of fallbackList) {
-      try {
-        return await loadImage(fallbackUrl);
-      } catch {
-        continue;
-      }
-    }
-    throw new Error('All image sources failed');
-  }
-}
-
-async function findImageUrl(query, fallbackList) {
-  try {
-    const endpoint = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(
-      query
-    )}&page_size=8`;
-    const res = await fetch(endpoint, {
-      headers: { 'User-Agent': 'SaiDiscordBot/1.0' }
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      const items = Array.isArray(data.results) ? data.results : [];
-      const valid = items.filter((i) => typeof i.url === 'string' && i.url.startsWith('http'));
-      if (valid.length > 0) {
-        return pickRandom(valid).url;
-      }
-    }
-  } catch {
-    // Ignore external search error and use guaranteed fallback
-  }
-
-  return pickRandom(fallbackList);
-}
-
-async function buildProfileCard(bannerUrl, avatarUrl) {
+async function buildProfileCard(bannerSource, avatarSource) {
   const width = 900;
   const height = 520;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
 
+  // Base dark background
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 0, width, height);
 
-  const bannerImg = await safeLoadImage(bannerUrl, guaranteedBanners);
+  // Top banner
+  const bannerImg = await loadImage(bannerSource);
   ctx.drawImage(bannerImg, 0, 0, width, 340);
 
+  // Lower profile section
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 340, width, 180);
 
+  // Circular avatar with border ring
   const avatarRadius = 92;
   const avatarCenterX = 155;
   const avatarCenterY = 335;
@@ -100,7 +50,7 @@ async function buildProfileCard(bannerUrl, avatarUrl) {
   ctx.closePath();
   ctx.clip();
 
-  const avatarImg = await safeLoadImage(avatarUrl, guaranteedAvatars);
+  const avatarImg = await loadImage(avatarSource);
   ctx.drawImage(
     avatarImg,
     avatarCenterX - avatarRadius,
@@ -110,6 +60,7 @@ async function buildProfileCard(bannerUrl, avatarUrl) {
   );
   ctx.restore();
 
+  // Do-not-disturb red badge on bottom-right of avatar
   const badgeX = avatarCenterX + 62;
   const badgeY = avatarCenterY + 62;
 
@@ -131,12 +82,37 @@ async function buildProfileCard(bannerUrl, avatarUrl) {
 
 const commands = [
   new SlashCommandBuilder()
-    .setName('profile-card')
-    .setDescription('Generate a banner + circular avatar card')
+    .setName('post-profile')
+    .setDescription('Combine a banner and avatar and post to a selected channel')
+    .addChannelOption((option) =>
+      option
+        .setName('channel')
+        .setDescription('Target text channel')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    )
+    .addAttachmentOption((option) =>
+      option
+        .setName('banner_file')
+        .setDescription('Upload banner image file')
+        .setRequired(false)
+    )
+    .addAttachmentOption((option) =>
+      option
+        .setName('avatar_file')
+        .setDescription('Upload avatar image file')
+        .setRequired(false)
+    )
     .addStringOption((option) =>
       option
-        .setName('query')
-        .setDescription('Search word (optional)')
+        .setName('banner_url')
+        .setDescription('Or paste direct banner image URL')
+        .setRequired(false)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('avatar_url')
+        .setDescription('Or paste direct avatar image URL')
         .setRequired(false)
     )
     .toJSON()
@@ -154,28 +130,48 @@ client.once('ready', async () => {
     await rest.put(Routes.applicationCommands(client.user.id), {
       body: commands
     });
-    console.log('Slash command /profile-card registered.');
-  } catch (err) {
-    console.error('Failed to register command:', err);
+    console.log('Slash command /post-profile registered.');
+  } catch (error) {
+    console.error('Failed to register command:', error);
   }
 });
 
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName !== 'profile-card') return;
+  if (interaction.commandName !== 'post-profile') return;
 
-  const query = interaction.options.getString('query') || 'dark';
-  await interaction.deferReply();
+  const targetChannel = interaction.options.getChannel('channel', true);
+  const bannerFile = interaction.options.getAttachment('banner_file');
+  const avatarFile = interaction.options.getAttachment('avatar_file');
+  const bannerUrl = interaction.options.getString('banner_url');
+  const avatarUrl = interaction.options.getString('avatar_url');
 
-  const bannerUrl = await findImageUrl(`${query} wallpaper`, guaranteedBanners);
-  const avatarUrl = await findImageUrl(`${query} portrait`, guaranteedAvatars);
-  const buffer = await buildProfileCard(bannerUrl, avatarUrl);
-  const file = new AttachmentBuilder(buffer, { name: 'profile-card.png' });
+  const bannerSource = bannerFile?.url || bannerUrl;
+  const avatarSource = avatarFile?.url || avatarUrl;
 
-  await interaction.editReply({ files: [file] });
+  if (!bannerSource || !avatarSource) {
+    await interaction.reply({
+      content: 'Provide both a banner and an avatar (via file upload or direct image URL).',
+      ephemeral: true
+    });
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+
+  try {
+    const buffer = await buildProfileCard(bannerSource, avatarSource);
+    const attachment = new AttachmentBuilder(buffer, { name: 'profile-card.png' });
+
+    await targetChannel.send({ files: [attachment] });
+    await interaction.editReply(`Sent to <#${targetChannel.id}>.`);
+  } catch (error) {
+    console.error('Failed to generate or send card:', error);
+    await interaction.editReply('Could not load one of the images. Check the file or direct URL.');
+  }
 });
 
-client.login(token).catch((err) => {
-  console.error('Login failed:', err);
+client.login(token).catch((error) => {
+  console.error('Login failed:', error);
   process.exit(1);
 });
