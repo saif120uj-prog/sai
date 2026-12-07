@@ -16,6 +16,31 @@ if (!token) {
   process.exit(1);
 }
 
+// حط هنا الصور اللي تبي تختار منها في الأمر الثاني (/send-img)
+const imagesList = [
+  {
+    name: 'صورة 1',
+    url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop'
+  },
+  {
+    name: 'صورة 2',
+    url: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=800&auto=format&fit=crop'
+  },
+  {
+    name: 'صورة 3',
+    url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=800&auto=format&fit=crop'
+  },
+  {
+    name: 'صورة 4',
+    url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop'
+  }
+];
+
+const imageChoices = imagesList.slice(0, 25).map((img, index) => ({
+  name: img.name,
+  value: String(index)
+}));
+
 async function buildProfileCard(bannerSource, avatarSource) {
   const width = 900;
   const height = 520;
@@ -115,6 +140,30 @@ const commands = [
         .setDescription('Or paste direct avatar image URL')
         .setRequired(false)
     )
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName('send-img')
+    .setDescription('Choose an image from the list and send it alone to a channel')
+    .addChannelOption((option) =>
+      option
+        .setName('channel')
+        .setDescription('Target text channel')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    )
+    .addStringOption((option) => {
+      option
+        .setName('image')
+        .setDescription('Pick the image you want')
+        .setRequired(true);
+
+      if (imageChoices.length > 0) {
+        option.addChoices(...imageChoices);
+      }
+
+      return option;
+    })
     .toJSON()
 ];
 
@@ -130,44 +179,79 @@ client.once('ready', async () => {
     await rest.put(Routes.applicationCommands(client.user.id), {
       body: commands
     });
-    console.log('Slash command /post-profile registered.');
+    console.log('Slash commands /post-profile and /send-img registered.');
   } catch (error) {
-    console.error('Failed to register command:', error);
+    console.error('Failed to register commands:', error);
   }
 });
 
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName !== 'post-profile') return;
 
-  const targetChannel = interaction.options.getChannel('channel', true);
-  const bannerFile = interaction.options.getAttachment('banner_file');
-  const avatarFile = interaction.options.getAttachment('avatar_file');
-  const bannerUrl = interaction.options.getString('banner_url');
-  const avatarUrl = interaction.options.getString('avatar_url');
+  if (interaction.commandName === 'post-profile') {
+    const targetChannel = interaction.options.getChannel('channel', true);
+    const bannerFile = interaction.options.getAttachment('banner_file');
+    const avatarFile = interaction.options.getAttachment('avatar_file');
+    const bannerUrl = interaction.options.getString('banner_url');
+    const avatarUrl = interaction.options.getString('avatar_url');
 
-  const bannerSource = bannerFile?.url || bannerUrl;
-  const avatarSource = avatarFile?.url || avatarUrl;
+    const bannerSource = bannerFile?.url || bannerUrl;
+    const avatarSource = avatarFile?.url || avatarUrl;
 
-  if (!bannerSource || !avatarSource) {
-    await interaction.reply({
-      content: 'Provide both a banner and an avatar (via file upload or direct image URL).',
-      ephemeral: true
-    });
+    if (!bannerSource || !avatarSource) {
+      await interaction.reply({
+        content: 'Provide both a banner and an avatar (via file upload or direct image URL).',
+        ephemeral: true
+      });
+      return;
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+
+    try {
+      const buffer = await buildProfileCard(bannerSource, avatarSource);
+      const attachment = new AttachmentBuilder(buffer, { name: 'profile-card.png' });
+
+      await targetChannel.send({ files: [attachment] });
+      await interaction.editReply(`Sent to <#${targetChannel.id}>.`);
+    } catch (error) {
+      console.error('Failed to generate or send card:', error);
+      await interaction.editReply('Could not load one of the images. Check the file or direct URL.');
+    }
     return;
   }
 
-  await interaction.deferReply({ ephemeral: true });
+  if (interaction.commandName === 'send-img') {
+    const targetChannel = interaction.options.getChannel('channel', true);
+    const selectedIndex = Number(interaction.options.getString('image', true));
+    const selectedImage = imagesList[selectedIndex];
 
-  try {
-    const buffer = await buildProfileCard(bannerSource, avatarSource);
-    const attachment = new AttachmentBuilder(buffer, { name: 'profile-card.png' });
+    if (!selectedImage) {
+      await interaction.reply({
+        content: 'Selected image was not found.',
+        ephemeral: true
+      });
+      return;
+    }
 
-    await targetChannel.send({ files: [attachment] });
-    await interaction.editReply(`Sent to <#${targetChannel.id}>.`);
-  } catch (error) {
-    console.error('Failed to generate or send card:', error);
-    await interaction.editReply('Could not load one of the images. Check the file or direct URL.');
+    await interaction.deferReply({ ephemeral: true });
+
+    try {
+      const res = await fetch(selectedImage.url);
+      if (!res.ok) {
+        await interaction.editReply('Failed to download the image.');
+        return;
+      }
+
+      const buffer = Buffer.from(await res.arrayBuffer());
+      const file = new AttachmentBuilder(buffer, { name: `image-${selectedIndex + 1}.png` });
+
+      await targetChannel.send({ files: [file] });
+      await interaction.editReply(`Sent "${selectedImage.name}" to <#${targetChannel.id}>.`);
+    } catch (error) {
+      console.error('Send error:', error);
+      await interaction.editReply('Error sending the image.');
+    }
   }
 });
 
