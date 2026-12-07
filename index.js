@@ -15,16 +15,16 @@ if (!token) {
   process.exit(1);
 }
 
-// حط هنا الصور اللي تبيها أنت بالأسماء اللي تختارها (كل اسم يمثل صورة محددة بدون خلط)
+// أضف هنا الصور اللي تبيها بالاسم اللي تختاره أنت
 const myImages = {
-  // مثال: 'cars': 'https://example.com/car.jpg',
-  // مثال: 'moon': 'https://example.com/moon.png',
+  // مثال: 'p1': 'https://example.com/image1.png',
+  // مثال: 'p2': 'https://example.com/image2.png',
 };
 
 const commands = [
   new SlashCommandBuilder()
-    .setName('avatars')
-    .setDescription('Send a specific chosen image alone to a channel')
+    .setName('profile')
+    .setDescription('Send a chosen image directly to a selected channel')
     .addChannelOption((option) =>
       option
         .setName('channel')
@@ -35,7 +35,7 @@ const commands = [
     .addStringOption((option) =>
       option
         .setName('image')
-        .setDescription('Exact image name you set in myImages')
+        .setDescription('Image key name from myImages')
         .setRequired(true)
     )
     .toJSON()
@@ -53,7 +53,7 @@ client.once('ready', async () => {
     await rest.put(Routes.applicationCommands(client.user.id), {
       body: commands
     });
-    console.log('Slash command /avatars registered.');
+    console.log('Slash command /profile registered.');
   } catch (error) {
     console.error('Failed to register command:', error);
   }
@@ -61,15 +61,15 @@ client.once('ready', async () => {
 
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName !== 'avatars') return;
+  if (interaction.commandName !== 'profile') return;
 
   const targetChannel = interaction.options.getChannel('channel', true);
-  const chosenKey = interaction.options.getString('image', true).trim();
-  const imageUrl = myImages[chosenKey];
+  const key = interaction.options.getString('image', true).trim();
+  const url = myImages[key];
 
-  if (!imageUrl) {
+  if (!url) {
     await interaction.reply({
-      content: `Image "${chosenKey}" was not found in myImages.`,
+      content: `No image found for "${key}". Add it to myImages in index.js.`,
       ephemeral: true
     });
     return;
@@ -78,21 +78,20 @@ client.on('interactionCreate', async (interaction) => {
   await interaction.deferReply({ ephemeral: true });
 
   try {
-    const response = await fetch(imageUrl);
-    if (!response.ok) {
-      await interaction.editReply('Failed to download that image link.');
+    const res = await fetch(url);
+    if (!res.ok) {
+      await interaction.editReply('Could not download the image URL.');
       return;
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    const file = new AttachmentBuilder(buffer, { name: `${chosenKey}.png` });
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const file = new AttachmentBuilder(buffer, { name: `${key}.png` });
 
     await targetChannel.send({ files: [file] });
-    await interaction.editReply(`Sent "${chosenKey}" to <#${targetChannel.id}>.`);
+    await interaction.editReply(`Sent to <#${targetChannel.id}>.`);
   } catch (error) {
-    console.error('Send error:', error);
-    await interaction.editReply('Error sending image.');
+    console.error('Send failed:', error);
+    await interaction.editReply('Error sending the image.');
   }
 });
 
@@ -105,6 +104,6 @@ process.on('uncaughtException', (err) => {
 });
 
 client.login(token).catch((error) => {
-  console.error('Failed to login:', error);
+  console.error('Login failed:', error);
   process.exit(1);
 });
