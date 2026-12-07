@@ -7,38 +7,105 @@ const {
   EmbedBuilder
 } = require('discord.js');
 
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent
-  ]
-});
+const token = process.env.TOKEN;
+
+if (!token) {
+  console.error('Missing TOKEN environment variable.');
+  process.exit(1);
+}
 
 const matchingSets = [
   {
-    name: 'طقم هادئ #1',
-    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=600',
-    banner: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1200'
+    theme: 'Classic Set',
+    pairs: [
+      ['Sun', 'Moon'],
+      ['Lion', 'Tiger'],
+      ['Sword', 'Shield'],
+      ['Ocean', 'Island']
+    ]
   },
   {
-    name: 'طقم ليلي #2',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600',
-    banner: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1200'
+    theme: 'Night Set',
+    pairs: [
+      ['Star', 'Sky'],
+      ['Owl', 'Shadow'],
+      ['Lantern', 'Midnight'],
+      ['Comet', 'Orbit']
+    ]
   },
   {
-    name: 'طقم كلاسيك #3',
-    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=600',
-    banner: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1200'
-  },
-  {
-    name: 'طقم غروب #4',
-    avatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=600',
-    banner: 'https://images.unsplash.com/photo-1495616880078-8665c0727988?w=1200'
-  },
-  {
-    name: 'طقم نيون #5',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=600',
-    banner: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200'
+    theme: 'Arena Set',
+    pairs: [
+      ['Sniper', 'Scope'],
+      ['Ghost', 'Whisper'],
+      ['Town', 'Tower'],
+      ['Crown', 'Throne']
+    ]
   }
 ];
+
+const commands = [
+  new SlashCommandBuilder()
+    .setName('matching')
+    .setDescription('Generate a random matching set for players')
+    .addStringOption((option) =>
+      option
+        .setName('theme')
+        .setDescription('Choose a specific theme or leave empty for random')
+        .setRequired(false)
+        .addChoices(
+          { name: 'Classic Set', value: 'Classic Set' },
+          { name: 'Night Set', value: 'Night Set' },
+          { name: 'Arena Set', value: 'Arena Set' }
+        )
+    )
+    .toJSON()
+];
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds]
+});
+
+client.once('ready', async () => {
+  console.log(`Logged in as ${client.user.tag}`);
+
+  const rest = new REST({ version: '10' }).setToken(token);
+
+  try {
+    await rest.put(Routes.applicationCommands(client.user.id), {
+      body: commands
+    });
+    console.log('Slash command /matching registered successfully.');
+  } catch (error) {
+    console.error('Failed to register slash commands:', error);
+  }
+});
+
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'matching') return;
+
+  const selectedTheme = interaction.options.getString('theme');
+  const chosenSet = selectedTheme
+    ? matchingSets.find((item) => item.theme === selectedTheme)
+    : matchingSets[Math.floor(Math.random() * matchingSets.length)];
+
+  const activeSet = chosenSet || matchingSets[0];
+  const formattedPairs = activeSet.pairs
+    .map(([left, right], index) => `${index + 1}. **${left}** — **${right}**`)
+    .join('\n');
+
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle(`Matching: ${activeSet.theme}`)
+    .setDescription(formattedPairs)
+    .setFooter({ text: `Requested by ${interaction.user.username}` })
+    .setTimestamp();
+
+  await interaction.reply({ embeds: [embed] });
+});
+
+client.login(token).catch((error) => {
+  console.error('Failed to login to Discord:', error);
+  process.exit(1);
+});
