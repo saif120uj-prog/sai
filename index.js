@@ -5,7 +5,10 @@ const {
   REST,
   Routes,
   AttachmentBuilder,
-  ChannelType
+  ChannelType,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 
@@ -80,6 +83,32 @@ async function buildProfileCard(bannerSource, avatarSource) {
   return canvas.toBuffer('image/png');
 }
 
+function createDmAssetsRow(bannerUrl, avatarUrl) {
+  const payload = JSON.stringify({ b: bannerUrl, a: avatarUrl });
+  const customId = `dm_ba:${payload}`;
+
+  // Discord customId limit is 100 characters
+  if (customId.length > 100) {
+    return null;
+  }
+
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(customId)
+      .setLabel('s')
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
+
+async function downloadAsAttachment(url, filename) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch ${filename}: ${res.status}`);
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return new AttachmentBuilder(buffer, { name: filename });
+}
+
 const commands = [
   new SlashCommandBuilder()
     .setName('post-profile')
@@ -137,6 +166,35 @@ client.once('ready', async () => {
 });
 
 client.on('interactionCreate', async (interaction) => {
+  if (interaction.isButton() && interaction.customId.startsWith('dm_ba:')) {
+    await interaction.deferReply({ ephemeral: true });
+
+    try {
+      const raw = interaction.customId.slice('dm_ba:'.length);
+      const parsed = JSON.parse(raw);
+
+      if (!parsed.b || !parsed.a) {
+        await interaction.editReply('Missing banner or avatar data.');
+        return;
+      }
+
+      const [bannerFile, avatarFile] = await Promise.all([
+        downloadAsAttachment(parsed.b, 'banner.png'),
+        downloadAsAttachment(parsed.a, 'avatar.png')
+      ]);
+
+      await interaction.user.send({
+        files: [bannerFile, avatarFile]
+      });
+
+      await interaction.editReply('Sent banner and avatar to your DMs.');
+    } catch (error) {
+      console.error('DM button error:', error);
+      await interaction.editReply('Could not send images to your DMs. Make sure DMs are open.');
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) return;
   if (interaction.commandName !== 'post-profile') return;
 
@@ -162,8 +220,13 @@ client.on('interactionCreate', async (interaction) => {
   try {
     const buffer = await buildProfileCard(bannerSource, avatarSource);
     const attachment = new AttachmentBuilder(buffer, { name: 'profile-card.png' });
+    const buttonRow = createDmAssetsRow(bannerSource, avatarSource);
 
-    await targetChannel.send({ files: [attachment] });
+    await targetChannel.send({
+      files: [attachment],
+      components: buttonRow ? [buttonRow] : []
+    });
+
     await interaction.editReply(`Sent to <#${targetChannel.id}>.`);
   } catch (error) {
     console.error('Failed to generate or send card:', error);
