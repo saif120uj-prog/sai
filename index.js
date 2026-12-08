@@ -1,83 +1,121 @@
-const {
-  Client,
-  GatewayIntentBits,
-  SlashCommandBuilder,
-  REST,
-  Routes,
-  AttachmentBuilder,
-  ChannelType,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  MessageFlags
-} = require('discord.js');
-const { createCanvas, loadImage } = require('canvas');
+import os
+import io
+import discord
+from discord import app_commands
+from discord.ext import commands
+from PIL import Image, ImageOps, ImageDraw
+import aiohttp
 
-const token = process.env.TOKEN;
+intents = discord.Intents.default()
+client = commands.Bot(command_prefix="!", intents=intents)
+TOKEN = os.getenv("TOKEN")
 
-if (!token) {
-  console.error('Missing TOKEN environment variable.');
-  process.exit(1);
-}
+@client.event
+async def on_ready():
+    print(f"تم تسجيل الدخول بنجاح باسم: {client.user.name}")
+    try:
+        synced = await client.tree.sync()
+        print(f"تمت مزامنة {len(synced)} من الأوامر.")
+    except Exception as e:
+        print(f"حدث خطأ أثناء المزامنة: {e}")
 
-async function buildProfileCard(bannerSource, avatarSource) {
-  const width = 900;
-  const height = 520;
-  const canvas = createCanvas(width, height);
-  const ctx = canvas.getContext('2d');
+# دالة لدمج البنر والبروفايل بنفس الشكل والدقة المطلوبة
+async def create_banner_profile_image(banner_url: str, avatar_url: str) -> discord.File:
+    async with aiohttp.ClientSession() as session:
+        async with session.get(banner_url) as resp:
+            banner_bytes = await resp.read()
+        async with session.get(avatar_url) as resp:
+            avatar_bytes = await resp.read()
 
-  // الخلفية السوداء الكاملة
-  ctx.fillStyle = '#060608';
-  ctx.fillRect(0, 0, width, height);
+    banner = Image.open(io.BytesIO(banner_bytes)).convert("RGBA")
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
 
-  // البنر العلوي
-  const bannerImg = await loadImage(bannerSource);
-  ctx.drawImage(bannerImg, 0, 0, width, 340);
+    banner = banner.resize((960, 320), Image.Resampling.LANCZOS)
 
-  // القسم السفلي الأسود
-  ctx.fillStyle = '#060608';
-  ctx.fillRect(0, 340, width, 180);
+    avatar_size = 220
+    avatar = avatar.resize((avatar_size, avatar_size), Image.Resampling.LANCZOS)
 
-  // الأفاتار الدائري مع إطار الفاصل الأسود
-  const avatarRadius = 92;
-  const avatarCenterX = 155;
-  const avatarCenterY = 335;
+    mask = Image.new("L", (avatar_size, avatar_size), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.ellipse((0, 0, avatar_size, avatar_size), fill=255)
+    
+    circular_avatar = Image.new("RGBA", (avatar_size, avatar_size), (0, 0, 0, 0))
+    circular_avatar.paste(avatar, (0, 0), mask=mask)
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(avatarCenterX, avatarCenterY, avatarRadius + 8, 0, Math.PI * 2);
-  ctx.fillStyle = '#060608';
-  ctx.fill();
+    border_width = 8
+    bordered_avatar_size = avatar_size + (border_width * 2)
+    bordered_avatar = Image.new("RGBA", (bordered_avatar_size, bordered_avatar_size), (0, 0, 0, 0))
+    draw_border = ImageDraw.Draw(bordered_avatar)
+    draw_border.ellipse((0, 0, bordered_avatar_size, bordered_avatar_size), fill=(40, 42, 48, 255))
+    bordered_avatar.paste(circular_avatar, (border_width, border_width), mask=circular_avatar)
 
-  ctx.beginPath();
-  ctx.arc(avatarCenterX, avatarCenterY, avatarRadius, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.clip();
+    final_width = 1000
+    final_height = 420
+    final_image = Image.new("RGBA", (final_width, final_height), (20, 21, 24, 255))
 
-  const avatarImg = await loadImage(avatarSource);
-  ctx.drawImage(
-    avatarImg,
-    avatarCenterX - avatarRadius,
-    avatarCenterY - avatarRadius,
-    avatarRadius * 2,
-    avatarRadius * 2
-  );
-  ctx.restore();
+    banner_x = (final_width - banner.width) // 2
+    banner_y = 40
+    final_image.paste(banner, (banner_x, banner_y))
 
-  // شارة عدم الإزعاج الحمراء أسفل يمين الأفاتار
-  const badgeX = avatarCenterX + 62;
-  const badgeY = avatarCenterY + 62;
+    avatar_x = banner_x - 30
+    avatar_y = banner_y + banner.height - (bordered_avatar.height // 2) - 10
+    final_image.paste(bordered_avatar, (avatar_x, avatar_y), mask=bordered_avatar)
 
-  ctx.beginPath();
-  ctx.arc(badgeX, badgeY, 26, 0, Math.PI * 2);
-  ctx.fillStyle = '#060608';
-  ctx.fill();
+    buffer = io.BytesIO()
+    final_image.convert("RGB").save(buffer, format="JPEG", quality=95)
+    buffer.seek(0)
 
-  ctx.beginPath();
-  ctx.arc(badgeX, badgeY, 19, 0, Math.PI * 2);
-  ctx.fillStyle = '#ed4245';
-  ctx.fill();
+    return discord.File(buffer, filename="profile_preview.jpg")
 
-  ctx.fillStyle = '#060608';
-  ctx.fillRect(badgeX - 10, badgeY - 3, 20, 6);
+# كلاس الزر لإرسال الصورتين كملفات حقيقية بالخاص بدون أي كلام
+class DownloadView(discord.ui.View):
+    def __init__(self, banner_bytes: bytes, avatar_bytes: bytes):
+        super().__init__(timeout=None)
+        self.banner_bytes = banner_bytes
+        self.avatar_bytes = avatar_bytes
 
+    @discord.ui.button(emoji="<:support:1567912267520147518>", style=discord.ButtonStyle.secondary, custom_id="send_raw_files_clean_btn")
+    async def download_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            user = interaction.user
+            banner_file = discord.File(io.BytesIO(self.banner_bytes), filename="banner.png")
+            avatar_file = discord.File(io.BytesIO(self.avatar_bytes), filename="avatar.png")
+            
+            # إرسال الصورتين في الخاص كملفات مباشرة بدون أي نصوص أو روابط
+            await user.send(files=[banner_file, avatar_file])
+            await interaction.response.send_message("✅ تم إرسال الصور إلى خاصك مباشرة!", ephemeral=True)
+        except discord.Forbidden:
+            await interaction.response.send_message("❌ عذراً، خاصك (DMs) مغلق!", ephemeral=True)
+
+@client.tree.command(name="setprofile", description="عرض البنر والبروفايل المدمج وإرساله للروم المحدد بدون أثر بالشات")
+@app_commands.describe(
+    banner_url="رابط صورة البنر",
+    avatar_url="رابط صورة البروفايل",
+    channel="الروم الذي تريد إرسال الصورة إليه"
+)
+async def setprofile_command(interaction: discord.Interaction, banner_url: str, avatar_url: str, channel: discord.TextChannel):
+    # استخدام ephemeral=True يمنع ظهور أي أثر لكتابة الأمر في الشات العام نهائياً
+    await interaction.response.defer(thinking=True, ephemeral=True)
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(banner_url) as resp:
+                banner_bytes = await resp.read()
+            async with session.get(avatar_url) as resp:
+                avatar_bytes = await resp.read()
+
+        image_file = await create_banner_profile_image(banner_url, avatar_url)
+        view = DownloadView(banner_bytes, avatar_bytes)
+
+        # إرسال الصورة المدمجة في الروم الذي اخترته نظيفة وبدون أي إيمبد أو كلام
+        await channel.send(file=image_file, view=view)
+
+        # رسالة تأكيد سرية لك وحدك
+        await interaction.followup.send(f"✅ تم إرسال الصورة بنجاح إلى الروم {channel.mention} بدون أي أثر!", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"❌ حدث خطأ أثناء المعالجة: {e}", ephemeral=True)
+
+if not TOKEN:
+    print("خطأ: لم يتم العثور على متغير البيئة TOKEN!")
+else:
+    client.run(TOKEN)
