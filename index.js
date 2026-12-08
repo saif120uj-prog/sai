@@ -2,52 +2,65 @@
 const {
   Client,
   GatewayIntentBits,
+  SlashCommandBuilder,
   REST,
   Routes,
-  SlashCommandBuilder,
-  ActionRowBuilder,
-  StringSelectMenuBuilder,
+  PermissionsBitField,
+  ChannelType,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  PermissionsBitField,
+  ActionRowBuilder,
+  StringSelectMenuBuilder
 } = require("discord.js");
 
-const TOKEN = process.env.TOKEN;
-const CLIENT_ID = process.env.CLIENT_ID;
+// Railway Variables: TOKEN
+const TOKEN = process.env.TOKEN || process.env.DISCORD_TOKEN;
+
+if (!TOKEN) {
+  console.error("ERROR: Add TOKEN in Railway Variables.");
+  process.exit(1);
+}
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds],
+  intents: [GatewayIntentBits.Guilds]
 });
+
+const sessions = new Map();
 
 const command = new SlashCommandBuilder()
   .setName("saif")
-  .setDescription("إنشاء رومات بأسماء تختارها")
+  .setDescription("Create custom text channels")
   .addIntegerOption(option =>
     option
       .setName("number")
-      .setDescription("عدد الرومات")
+      .setDescription("Number of channels to create")
       .setMinValue(1)
-      .setMaxValue(100)
+      .setMaxValue(10)
       .setRequired(true)
   );
 
-const rest = new REST({ version: "10" }).setToken(TOKEN);
+client.once("ready", async () => {
+  console.log(`Logged in as ${client.user.tag}`);
 
-async function registerCommand() {
-  await rest.put(
-    Routes.applicationCommands(CLIENT_ID),
-    { body: [command.toJSON()] }
-  );
-  console.log("تم تسجيل أمر /saif");
-}
+  try {
+    const rest = new REST({ version: "10" }).setToken(TOKEN);
 
-client.once("ready", () => {
-  console.log(`Bot online: ${client.user.tag}`);
+    await rest.put(
+      Routes.applicationCommands(client.user.id),
+      { body: [command.toJSON()] }
+    );
+
+    console.log("The /saif command is ready!");
+  } catch (error) {
+    console.error("Command registration failed:", error);
+  }
 });
 
 client.on("interactionCreate", async interaction => {
   try {
+    if (!interaction.inGuild()) return;
+
     if (interaction.isChatInputCommand() &&
         interaction.commandName === "saif") {
 
@@ -55,7 +68,7 @@ client.on("interactionCreate", async interaction => {
         PermissionsBitField.Flags.ManageChannels
       )) {
         return interaction.reply({
-          content: "ما عندك صلاحية إدارة الرومات.",
+          content: "You need Manage Channels permission.",
           ephemeral: true
         });
       }
@@ -64,17 +77,17 @@ client.on("interactionCreate", async interaction => {
 
       const modal = new ModalBuilder()
         .setCustomId(`saif_names_${number}`)
-        .setTitle("أسماء الرومات");
+        .setTitle("Channel Names");
 
-      const namesInput = new TextInputBuilder()
+      const input = new TextInputBuilder()
         .setCustomId("names")
-        .setLabel(`اكتب ${number} اسم، وافصل بينها بفاصلة`)
+        .setLabel("Enter names separated by commas")
+        .setPlaceholder("general, chat, games, photos")
         .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder("عام، شات، صور، ألعاب")
         .setRequired(true);
 
       modal.addComponents(
-        new ActionRowBuilder().addComponents(namesInput)
+        new ActionRowBuilder().addComponents(input)
       );
 
       return interaction.showModal(modal);
@@ -83,66 +96,73 @@ client.on("interactionCreate", async interaction => {
     if (interaction.isModalSubmit() &&
         interaction.customId.startsWith("saif_names_")) {
 
+      if (!interaction.memberPermissions.has(
+        PermissionsBitField.Flags.ManageChannels
+      )) {
+        return interaction.reply({
+          content: "You need Manage Channels permission.",
+          ephemeral: true
+        });
+      }
+
       const number = Number(interaction.customId.split("_").pop());
+
       const names = interaction.fields
         .getTextInputValue("names")
-        .split(/[،,]/)
+        .split(/[,\n،]/)
         .map(name => name.trim())
         .filter(Boolean);
 
       if (names.length !== number) {
         return interaction.reply({
-          content: `طلبت ${number} روم، لكن كتبت ${names.length} اسم. أعد المحاولة واكتب العدد الصحيح.`,
+          content: `You selected ${number} channels but entered ${names.length} names.`,
           ephemeral: true
         });
       }
 
       if (names.some(name => name.length > 100)) {
         return interaction.reply({
-          content: "كل اسم لازم يكون 100 حرف أو أقل.",
+          content: "Each channel name must be 100 characters or less.",
           ephemeral: true
         });
       }
 
-      const menu = new StringSelectMenuBuilder()
-        .setCustomId(`saif_delete_${number}`)
-        .setPlaceholder("هل تريد حذف الرومات النصية القديمة؟")
-        .addOptions(
-          {
-            label: "حذف الرومات النصية القديمة",
-            value: "yes",
-            description: "يحذف الرومات النصية الحالية مباشرة"
-          },
-          {
-            label: "الاحتفاظ بالرومات القديمة",
-            value: "no",
-            description: "ينشئ الرومات الجديدة بدون حذف القديم"
-          }
-        );
-
-      const row = new ActionRowBuilder().addComponents(menu);
-
-      // حفظ الأسماء مؤقتاً في بيانات الجلسة
       sessions.set(interaction.user.id, {
         guildId: interaction.guildId,
         names
       });
 
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId("saif_delete_choice")
+        .setPlaceholder("What should happen to old text channels?")
+        .addOptions(
+          {
+            label: "Keep old channels",
+            value: "keep"
+          },
+          {
+            label: "Delete old text channels",
+            value: "delete"
+          }
+        );
+
       return interaction.reply({
-        content: "اختر وش تبي أسوي بالرومات القديمة:",
-        components: [row],
+        content: "Choose what to do with existing text channels:",
+        components: [
+          new ActionRowBuilder().addComponents(menu)
+        ],
         ephemeral: true
       });
     }
 
     if (interaction.isStringSelectMenu() &&
-        interaction.customId.startsWith("saif_delete_")) {
+        interaction.customId === "saif_delete_choice") {
 
       if (!interaction.memberPermissions.has(
         PermissionsBitField.Flags.ManageChannels
       )) {
         return interaction.reply({
-          content: "ما عندك صلاحية إدارة الرومات.",
+          content: "You need Manage Channels permission.",
           ephemeral: true
         });
       }
@@ -150,30 +170,30 @@ client.on("interactionCreate", async interaction => {
       const session = sessions.get(interaction.user.id);
 
       if (!session || session.guildId !== interaction.guildId) {
-        return interaction.reply({
-          content: "انتهت الجلسة. استخدم /saif من جديد.",
-          ephemeral: true
+        return interaction.update({
+          content: "Session expired. Run /saif again.",
+          components: []
         });
       }
 
       await interaction.update({
-        content: "جاري تنفيذ طلبك...",
+        content: "Working... Please wait.",
         components: []
       });
 
       const guild = interaction.guild;
       const choice = interaction.values[0];
 
-      if (choice === "yes") {
-        const textChannels = guild.channels.cache.filter(
-          channel => channel.type === 0
-        );
+      if (choice === "delete") {
+        const channels = await guild.channels.fetch();
 
-        for (const channel of textChannels.values()) {
-          try {
-            await channel.delete("طلب حذف الرومات عبر أمر saif");
-          } catch (error) {
-            console.error(`تعذر حذف ${channel.name}:`, error.message);
+        for (const channel of channels.values()) {
+          if (channel && channel.type === ChannelType.GuildText) {
+            try {
+              await channel.delete("Requested through /saif");
+            } catch (error) {
+              console.error("Delete failed:", channel.name, error.message);
+            }
           }
         }
       }
@@ -183,27 +203,29 @@ client.on("interactionCreate", async interaction => {
       for (const name of session.names) {
         try {
           await guild.channels.create({
-            name: name,
-            type: 0,
-            reason: "إنشاء رومات عبر أمر saif"
+            name,
+            type: ChannelType.GuildText,
+            reason: "Created through /saif"
           });
+
           created++;
         } catch (error) {
-          console.error(`تعذر إنشاء ${name}:`, error.message);
+          console.error("Create failed:", name, error.message);
         }
       }
 
       sessions.delete(interaction.user.id);
 
       return interaction.editReply({
-        content: `انتهيت! تم إنشاء ${created} من أصل ${session.names.length} روم.`,
+        content: `Finished! Created ${created} of ${session.names.length} channels.`,
         components: []
       });
     }
+
   } catch (error) {
     console.error(error);
 
-    const message = "صار خطأ أثناء تنفيذ الأمر. تأكد من صلاحيات البوت.";
+    const message = "Something went wrong. Check the bot permissions and Railway logs.";
 
     if (interaction.replied || interaction.deferred) {
       await interaction.followUp({
@@ -219,13 +241,4 @@ client.on("interactionCreate", async interaction => {
   }
 });
 
-const sessions = new Map();
-
-if (!TOKEN || !CLIENT_ID) {
-  console.error("أضف TOKEN و CLIENT_ID في Environment Variables");
-  process.exit(1);
-}
-
-registerCommand()
-  .then(() => client.login(TOKEN))
-  .catch(console.error);
+client.login(TOKEN);
