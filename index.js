@@ -1,5 +1,7 @@
 
 const {
+  Client,
+  GatewayIntentBits,
   SlashCommandBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -7,38 +9,46 @@ const {
   ChannelType
 } = require("discord.js");
 
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds]
+});
+
 const profiles = new Map();
 
-// Register profile command
+// Register command
 client.once("ready", async () => {
+  console.log(`Bot online: ${client.user.tag}`);
+
   const command = new SlashCommandBuilder()
     .setName("profile")
-    .setDescription("Post profile images")
-    .addAttachmentOption(o =>
-      o.setName("banner")
-        .setDescription("Choose banner")
+    .setDescription("Post banner and avatar")
+    .addAttachmentOption(option =>
+      option.setName("banner")
+        .setDescription("Choose banner image")
         .setRequired(true))
-    .addAttachmentOption(o =>
-      o.setName("avatar")
-        .setDescription("Choose avatar")
+    .addAttachmentOption(option =>
+      option.setName("avatar")
+        .setDescription("Choose avatar image")
         .setRequired(true))
-    .addChannelOption(o =>
-      o.setName("channel")
-        .setDescription("Choose where to post")
+    .addChannelOption(option =>
+      option.setName("channel")
+        .setDescription("Choose channel")
         .addChannelTypes(ChannelType.GuildText)
         .setRequired(true));
 
   const commands = await client.application.commands.fetch();
-  const old = commands.find(c => c.name === "profile");
+  const existing = commands.find(c => c.name === "profile");
 
-  if (old) {
-    await client.application.commands.edit(old.id, command);
+  if (existing) {
+    await client.application.commands.edit(existing.id, command);
   } else {
     await client.application.commands.create(command);
   }
+
+  console.log("Profile command registered!");
 });
 
-// Profile interactions
+// Interactions
 client.on("interactionCreate", async interaction => {
 
   if (interaction.isChatInputCommand() &&
@@ -46,43 +56,80 @@ client.on("interactionCreate", async interaction => {
 
     await interaction.deferReply({ ephemeral: true });
 
-    const banner = interaction.options.getAttachment("banner");
-    const avatar = interaction.options.getAttachment("avatar");
-    const channel = interaction.options.getChannel("channel");
+    try {
+      const banner = interaction.options.getAttachment("banner");
+      const avatar = interaction.options.getAttachment("avatar");
+      const channel = interaction.options.getChannel("channel");
 
-    if (!banner.contentType?.startsWith("image/") ||
-        !avatar.contentType?.startsWith("image/")) {
-      return interaction.editReply("Images only!");
+      if (!banner.contentType?.startsWith("image/") ||
+          !avatar.contentType?.startsWith("image/")) {
+        return interaction.editReply("Images only!");
+      }
+
+      const [bannerResponse, avatarResponse] = await Promise.all([
+        fetch(banner.url),
+        fetch(avatar.url)
+      ]);
+
+      if (!bannerResponse.ok || !avatarResponse.ok) {
+        throw new Error("Image download failed");
+      }
+
+      const bannerBuffer = Buffer.from(
+        await bannerResponse.arrayBuffer()
+      );
+
+      const avatarBuffer = Buffer.from(
+        await avatarResponse.arrayBuffer()
+      );
+
+      if (bannerBuffer.length > 10 * 1024 * 1024 ||
+          avatarBuffer.length > 10 * 1024 * 1024) {
+        return interaction.editReply("Images must be under 10 MB each.");
+      }
+
+      const id = interaction.id;
+
+      profiles.set(id, {
+        banner: bannerBuffer,
+        avatar: avatarBuffer
+      });
+
+      const button = new ButtonBuilder()
+        .setCustomId(`profile_${id}`)
+        .setLabel("S")
+        .setStyle(ButtonStyle.Secondary);
+
+      const row = new ActionRowBuilder()
+        .addComponents(button);
+
+      // Banner image
+      await channel.send({
+        files: [{
+          attachment: bannerBuffer,
+          name: "banner.png"
+        }],
+        components: [row]
+      });
+
+      // Avatar image
+      await channel.send({
+        files: [{
+          attachment: avatarBuffer,
+          name: "avatar.png"
+        }],
+        components: [row]
+      });
+
+      await interaction.editReply("Images posted successfully!");
+
+    } catch (error) {
+      console.error(error);
+      await interaction.editReply("Failed to post images.");
     }
-
-    const id = interaction.id;
-
-    profiles.set(id, {
-      banner: banner.url,
-      avatar: avatar.url
-    });
-
-    const button = new ButtonBuilder()
-      .setCustomId(`profile_${id}`)
-      .setLabel("S")
-      .setStyle(ButtonStyle.Secondary);
-
-    const row = new ActionRowBuilder()
-      .addComponents(button);
-
-    await channel.send({
-      files: [banner.url],
-      components: [row]
-    });
-
-    await channel.send({
-      files: [avatar.url],
-      components: [row]
-    });
-
-    await interaction.editReply("Images posted successfully!");
   }
 
+  // S button
   if (interaction.isButton() &&
       interaction.customId.startsWith("profile_")) {
 
@@ -92,18 +139,40 @@ client.on("interactionCreate", async interaction => {
     const data = profiles.get(id);
 
     if (!data) {
-      return interaction.editReply("Profile unavailable!");
+      return interaction.editReply("Profile unavailable. Please post again.");
     }
 
     try {
       const dm = await interaction.user.createDM();
 
-      await dm.send({ files: [data.banner] });
-      await dm.send({ files: [data.avatar] });
+      await dm.send({
+        files: [{
+          attachment: data.banner,
+          name: "banner.png"
+        }]
+      });
 
-      await interaction.editReply("Check your DMs!");
-    } catch {
-      await interaction.editReply("Enable DMs and try again!");
+      await dm.send({
+        files: [{
+          attachment: data.avatar,
+          name: "avatar.png"
+        }]
+      });
+
+      await interaction.editReply("Both images sent to your DMs!");
+
+    } catch (error) {
+      console.error(error);
+      await interaction.editReply("I couldn't send you a DM.");
     }
   }
 });
+
+// Login using Railway environment variable
+const token = process.env.TOKEN || process.env.DISCORD_TOKEN;
+
+if (!token) {
+  throw new Error("Missing TOKEN or DISCORD_TOKEN in Railway Variables");
+}
+
+client.login(token);
