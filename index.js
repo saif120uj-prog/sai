@@ -11,7 +11,6 @@ const {
   ButtonStyle,
   MessageFlags
 } = require('discord.js');
-const { createCanvas, loadImage } = require('canvas');
 
 const token = process.env.TOKEN;
 
@@ -22,65 +21,6 @@ if (!token) {
 
 const assetStore = new Map();
 let assetCounter = 0;
-
-async function buildProfileCard(bannerUrl, avatarUrl) {
-  const width = 900;
-  const height = 520;
-  const canvas = createCanvas(width, height);
-  const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = '#060608';
-  ctx.fillRect(0, 0, width, height);
-
-  const bannerImg = await loadImage(bannerUrl);
-  ctx.drawImage(bannerImg, 0, 0, width, 340);
-
-  ctx.fillStyle = '#060608';
-  ctx.fillRect(0, 340, width, 180);
-
-  const avatarRadius = 92;
-  const avatarCenterX = 155;
-  const avatarCenterY = 335;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(avatarCenterX, avatarCenterY, avatarRadius + 8, 0, Math.PI * 2);
-  ctx.fillStyle = '#060608';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(avatarCenterX, avatarCenterY, avatarRadius, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.clip();
-
-  const avatarImg = await loadImage(avatarUrl);
-  ctx.drawImage(
-    avatarImg,
-    avatarCenterX - avatarRadius,
-    avatarCenterY - avatarRadius,
-    avatarRadius * 2,
-    avatarRadius * 2
-  );
-  ctx.restore();
-
-  const badgeX = avatarCenterX + 62;
-  const badgeY = avatarCenterY + 62;
-
-  ctx.beginPath();
-  ctx.arc(badgeX, badgeY, 26, 0, Math.PI * 2);
-  ctx.fillStyle = '#060608';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(badgeX, badgeY, 19, 0, Math.PI * 2);
-  ctx.fillStyle = '#ed4245';
-  ctx.fill();
-
-  ctx.fillStyle = '#060608';
-  ctx.fillRect(badgeX - 10, badgeY - 3, 20, 6);
-
-  return canvas.toBuffer('image/png');
-}
 
 function createDmRow(bannerUrl, avatarUrl) {
   assetCounter += 1;
@@ -107,7 +47,7 @@ async function fetchImageAttachment(url, filename) {
 const commands = [
   new SlashCommandBuilder()
     .setName('setprofile')
-    .setDescription('Upload banner and avatar files and post profile card to a channel')
+    .setDescription('Upload banner and avatar and post them with button s')
     .addChannelOption((option) =>
       option
         .setName('channel')
@@ -165,22 +105,3 @@ client.on('interactionCreate', async (interaction) => {
 
       const [bannerFile, avatarFile] = await Promise.all([
         fetchImageAttachment(entry.bannerUrl, 'banner.png'),
-        fetchImageAttachment(entry.avatarUrl, 'avatar.png')
-      ]);
-
-      await interaction.user.send({ files: [bannerFile] });
-      await interaction.user.send({ files: [avatarFile] });
-
-      await interaction.editReply({
-        content: 'Sent banner and avatar separately to your DMs.'
-      });
-    } catch (error) {
-      console.error('DM send error:', error);
-      await interaction.editReply({
-        content: 'Could not send images to your DMs. Make sure your DMs are open.'
-      });
-    }
-    return;
-  }
-
-  if (!interaction.isChatInputCommand()) return;
