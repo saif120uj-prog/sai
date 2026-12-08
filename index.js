@@ -1,121 +1,205 @@
-import os
-import io
-import discord
-from discord import app_commands
-from discord.ext import commands
-from PIL import Image, ImageOps, ImageDraw
-import aiohttp
+const {
+  Client,
+  GatewayIntentBits,
+  SlashCommandBuilder,
+  REST,
+  Routes,
+  AttachmentBuilder,
+  ChannelType,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  MessageFlags
+} = require('discord.js');
+const { createCanvas, loadImage } = require('canvas');
 
-intents = discord.Intents.default()
-client = commands.Bot(command_prefix="!", intents=intents)
-TOKEN = os.getenv("TOKEN")
+const token = process.env.TOKEN;
 
-@client.event
-async def on_ready():
-    print(f"تم تسجيل الدخول بنجاح باسم: {client.user.name}")
-    try:
-        synced = await client.tree.sync()
-        print(f"تمت مزامنة {len(synced)} من الأوامر.")
-    except Exception as e:
-        print(f"حدث خطأ أثناء المزامنة: {e}")
+if (!token) {
+  console.error('Missing TOKEN environment variable.');
+  process.exit(1);
+}
 
-# دالة لدمج البنر والبروفايل بنفس الشكل والدقة المطلوبة
-async def create_banner_profile_image(banner_url: str, avatar_url: str) -> discord.File:
-    async with aiohttp.ClientSession() as session:
-        async with session.get(banner_url) as resp:
-            banner_bytes = await resp.read()
-        async with session.get(avatar_url) as resp:
-            avatar_bytes = await resp.read()
+async function createBannerProfileImage(bannerUrl, avatarUrl) {
+  const width = 1000;
+  const height = 420;
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
 
-    banner = Image.open(io.BytesIO(banner_bytes)).convert("RGBA")
-    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
+  // الخلفية الداكنة
+  ctx.fillStyle = '#141518';
+  ctx.fillRect(0, 0, width, height);
 
-    banner = banner.resize((960, 320), Image.Resampling.LANCZOS)
+  // البنر العلوي (960x320)
+  const banner = await loadImage(bannerUrl);
+  const bannerWidth = 960;
+  const bannerHeight = 320;
+  const bannerX = Math.floor((width - bannerWidth) / 2);
+  const bannerY = 40;
+  ctx.drawImage(banner, bannerX, bannerY, bannerWidth, bannerHeight);
 
-    avatar_size = 220
-    avatar = avatar.resize((avatar_size, avatar_size), Image.Resampling.LANCZOS)
+  // الأفاتار الدائري (220px) مع إطار داكن (8px)
+  const avatarSize = 220;
+  const borderWidth = 8;
+  const totalAvatarSize = avatarSize + borderWidth * 2;
+  const avatarCenterX = bannerX - 30 + Math.floor(totalAvatarSize / 2);
+  const avatarCenterY = bannerY + bannerHeight - 10;
 
-    mask = Image.new("L", (avatar_size, avatar_size), 0)
-    draw = ImageDraw.Draw(mask)
-    draw.ellipse((0, 0, avatar_size, avatar_size), fill=255)
-    
-    circular_avatar = Image.new("RGBA", (avatar_size, avatar_size), (0, 0, 0, 0))
-    circular_avatar.paste(avatar, (0, 0), mask=mask)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(avatarCenterX, avatarCenterY, Math.floor(totalAvatarSize / 2), 0, Math.PI * 2);
+  ctx.fillStyle = '#282a30';
+  ctx.fill();
 
-    border_width = 8
-    bordered_avatar_size = avatar_size + (border_width * 2)
-    bordered_avatar = Image.new("RGBA", (bordered_avatar_size, bordered_avatar_size), (0, 0, 0, 0))
-    draw_border = ImageDraw.Draw(bordered_avatar)
-    draw_border.ellipse((0, 0, bordered_avatar_size, bordered_avatar_size), fill=(40, 42, 48, 255))
-    bordered_avatar.paste(circular_avatar, (border_width, border_width), mask=circular_avatar)
+  ctx.beginPath();
+  ctx.arc(avatarCenterX, avatarCenterY, Math.floor(avatarSize / 2), 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
 
-    final_width = 1000
-    final_height = 420
-    final_image = Image.new("RGBA", (final_width, final_height), (20, 21, 24, 255))
+  const avatar = await loadImage(avatarUrl);
+  ctx.drawImage(
+    avatar,
+    avatarCenterX - Math.floor(avatarSize / 2),
+    avatarCenterY - Math.floor(avatarSize / 2),
+    avatarSize,
+    avatarSize
+  );
+  ctx.restore();
 
-    banner_x = (final_width - banner.width) // 2
-    banner_y = 40
-    final_image.paste(banner, (banner_x, banner_y))
+  return canvas.toBuffer('image/jpeg', { quality: 0.95 });
+}
 
-    avatar_x = banner_x - 30
-    avatar_y = banner_y + banner.height - (bordered_avatar.height // 2) - 10
-    final_image.paste(bordered_avatar, (avatar_x, avatar_y), mask=bordered_avatar)
+function createDownloadRow(bannerUrl, avatarUrl) {
+  const customId = `dl_ba:${JSON.stringify({ b: bannerUrl, a: avatarUrl })}`;
 
-    buffer = io.BytesIO()
-    final_image.convert("RGB").save(buffer, format="JPEG", quality=95)
-    buffer.seek(0)
+  // ديسكورد يحدد طول customId بحد أقصى 100 حرف
+  if (customId.length > 100) {
+    return null;
+  }
 
-    return discord.File(buffer, filename="profile_preview.jpg")
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(customId)
+      .setLabel('DL')
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
 
-# كلاس الزر لإرسال الصورتين كملفات حقيقية بالخاص بدون أي كلام
-class DownloadView(discord.ui.View):
-    def __init__(self, banner_bytes: bytes, avatar_bytes: bytes):
-        super().__init__(timeout=None)
-        self.banner_bytes = banner_bytes
-        self.avatar_bytes = avatar_bytes
+async function fetchAttachment(url, filename) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} while fetching ${filename}`);
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return new AttachmentBuilder(buffer, { name: filename });
+}
 
-    @discord.ui.button(emoji="<:support:1567912267520147518>", style=discord.ButtonStyle.secondary, custom_id="send_raw_files_clean_btn")
-    async def download_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        try:
-            user = interaction.user
-            banner_file = discord.File(io.BytesIO(self.banner_bytes), filename="banner.png")
-            avatar_file = discord.File(io.BytesIO(self.avatar_bytes), filename="avatar.png")
-            
-            # إرسال الصورتين في الخاص كملفات مباشرة بدون أي نصوص أو روابط
-            await user.send(files=[banner_file, avatar_file])
-            await interaction.response.send_message("✅ تم إرسال الصور إلى خاصك مباشرة!", ephemeral=True)
-        except discord.Forbidden:
-            await interaction.response.send_message("❌ عذراً، خاصك (DMs) مغلق!", ephemeral=True)
+const commands = [
+  new SlashCommandBuilder()
+    .setName('setprofile')
+    .setDescription('Send combined banner and avatar preview to a selected channel')
+    .addStringOption((option) =>
+      option
+        .setName('banner_url')
+        .setDescription('Direct banner image URL')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('avatar_url')
+        .setDescription('Direct avatar image URL')
+        .setRequired(true)
+    )
+    .addChannelOption((option) =>
+      option
+        .setName('channel')
+        .setDescription('Target text channel')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    )
+    .toJSON()
+];
 
-@client.tree.command(name="setprofile", description="عرض البنر والبروفايل المدمج وإرساله للروم المحدد بدون أثر بالشات")
-@app_commands.describe(
-    banner_url="رابط صورة البنر",
-    avatar_url="رابط صورة البروفايل",
-    channel="الروم الذي تريد إرسال الصورة إليه"
-)
-async def setprofile_command(interaction: discord.Interaction, banner_url: str, avatar_url: str, channel: discord.TextChannel):
-    # استخدام ephemeral=True يمنع ظهور أي أثر لكتابة الأمر في الشات العام نهائياً
-    await interaction.response.defer(thinking=True, ephemeral=True)
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds]
+});
 
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(banner_url) as resp:
-                banner_bytes = await resp.read()
-            async with session.get(avatar_url) as resp:
-                avatar_bytes = await resp.read()
+client.once('ready', async () => {
+  console.log(`Logged in as ${client.user.tag}`);
+  const rest = new REST({ version: '10' }).setToken(token);
 
-        image_file = await create_banner_profile_image(banner_url, avatar_url)
-        view = DownloadView(banner_bytes, avatar_bytes)
+  try {
+    await rest.put(Routes.applicationCommands(client.user.id), {
+      body: commands
+    });
+    console.log('Slash command /setprofile registered.');
+  } catch (error) {
+    console.error('Failed to register /setprofile:', error);
+  }
+});
 
-        # إرسال الصورة المدمجة في الروم الذي اخترته نظيفة وبدون أي إيمبد أو كلام
-        await channel.send(file=image_file, view=view)
+client.on('interactionCreate', async (interaction) => {
+  if (interaction.isButton() && interaction.customId.startsWith('dl_ba:')) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-        # رسالة تأكيد سرية لك وحدك
-        await interaction.followup.send(f"✅ تم إرسال الصورة بنجاح إلى الروم {channel.mention} بدون أي أثر!", ephemeral=True)
-    except Exception as e:
-        await interaction.followup.send(f"❌ حدث خطأ أثناء المعالجة: {e}", ephemeral=True)
+    try {
+      const { b: bannerUrl, a: avatarUrl } = JSON.parse(
+        interaction.customId.slice('dl_ba:'.length)
+      );
 
-if not TOKEN:
-    print("خطأ: لم يتم العثور على متغير البيئة TOKEN!")
-else:
-    client.run(TOKEN)
+      const [bannerFile, avatarFile] = await Promise.all([
+        fetchAttachment(bannerUrl, 'banner.png'),
+        fetchAttachment(avatarUrl, 'avatar.png')
+      ]);
+
+      await interaction.user.send({ files: [bannerFile, avatarFile] });
+      await interaction.editReply({ content: 'Sent banner and avatar to your DMs.' });
+    } catch (error) {
+      console.error('DM send error:', error);
+      await interaction.editReply({
+        content: 'Could not send images to your DMs. Check your DM privacy settings.'
+      });
+    }
+    return;
+  }
+
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== 'setprofile') return;
+
+  const bannerUrl = interaction.options.getString('banner_url', true).trim();
+  const avatarUrl = interaction.options.getString('avatar_url', true).trim();
+  const channel = interaction.options.getChannel('channel', true);
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    const cardBuffer = await createBannerProfileImage(bannerUrl, avatarUrl);
+    const previewFile = new AttachmentBuilder(cardBuffer, { name: 'profile_preview.jpg' });
+    const row = createDownloadRow(bannerUrl, avatarUrl);
+
+    await channel.send({
+      files: [previewFile],
+      components: row ? [row] : []
+    });
+
+    await interaction.editReply({ content: `Sent to <#${channel.id}>.` });
+  } catch (error) {
+    console.error('setprofile error:', error);
+    await interaction.editReply({
+      content: 'Failed to process images. Ensure both URLs are direct image links.'
+    });
+  }
+});
+
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+});
+
+client.login(token).catch((error) => {
+  console.error('Failed to login:', error);
+  process.exit(1);
+});
