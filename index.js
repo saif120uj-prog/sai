@@ -20,38 +20,25 @@ if (!token) {
   process.exit(1);
 }
 
-// Put your own banners here (up to 25)
-const BANNERS = [
-  // { name: '1', url: 'YOUR_BANNER_URL_HERE' },
-];
-
-// Put your own avatars here (up to 25)
-const AVATARS = [
-  // { name: '1', url: 'YOUR_AVATAR_URL_HERE' },
-];
-
-function toChoices(list) {
-  return list.slice(0, 25).map((item, idx) => ({
-    name: String(item.name),
-    value: String(idx)
-  }));
-}
-
 async function buildProfileCard(bannerUrl, avatarUrl) {
   const width = 900;
   const height = 520;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
 
+  // الخلفية السوداء الكاملة
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 0, width, height);
 
+  // البنر العلوي
   const bannerImg = await loadImage(bannerUrl);
   ctx.drawImage(bannerImg, 0, 0, width, 340);
 
+  // القسم السفلي الأسود
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 340, width, 180);
 
+  // الأفاتار الدائري مع إطار الفاصل الأسود
   const avatarRadius = 92;
   const avatarCenterX = 155;
   const avatarCenterY = 335;
@@ -77,6 +64,7 @@ async function buildProfileCard(bannerUrl, avatarUrl) {
   );
   ctx.restore();
 
+  // شارة عدم الإزعاج الحمراء أسفل يمين الأفاتار
   const badgeX = avatarCenterX + 62;
   const badgeY = avatarCenterY + 62;
 
@@ -96,6 +84,22 @@ async function buildProfileCard(bannerUrl, avatarUrl) {
   return canvas.toBuffer('image/png');
 }
 
+function createDmRow(bannerUrl, avatarUrl) {
+  const customId = `dm_files:${JSON.stringify({ b: bannerUrl, a: avatarUrl })}`;
+
+  // ديسكورد يحدد طول customId بحد أقصى 100 حرف
+  if (customId.length > 100) {
+    return null;
+  }
+
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(customId)
+      .setLabel('s')
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
+
 async function fetchImageAttachment(url, filename) {
   const res = await fetch(url);
   if (!res.ok) {
@@ -108,7 +112,7 @@ async function fetchImageAttachment(url, filename) {
 const commands = [
   new SlashCommandBuilder()
     .setName('setprofile')
-    .setDescription('Pick banner and avatar from your list and post card to a channel')
+    .setDescription('Upload banner and avatar files and post profile card to a channel')
     .addChannelOption((option) =>
       option
         .setName('channel')
@@ -116,24 +120,18 @@ const commands = [
         .addChannelTypes(ChannelType.GuildText)
         .setRequired(true)
     )
-    .addStringOption((option) => {
+    .addAttachmentOption((option) =>
       option
         .setName('banner')
-        .setDescription('Choose banner')
-        .setRequired(true);
-      const choices = toChoices(BANNERS);
-      if (choices.length > 0) option.addChoices(...choices);
-      return option;
-    })
-    .addStringOption((option) => {
+        .setDescription('Upload banner image')
+        .setRequired(true)
+    )
+    .addAttachmentOption((option) =>
       option
         .setName('avatar')
-        .setDescription('Choose avatar')
-        .setRequired(true);
-      const choices = toChoices(AVATARS);
-      if (choices.length > 0) option.addChoices(...choices);
-      return option;
-    })
+        .setDescription('Upload avatar image')
+        .setRequired(true)
+    )
     .toJSON()
 ];
 
@@ -156,27 +154,20 @@ client.once('ready', async () => {
 });
 
 client.on('interactionCreate', async (interaction) => {
-  if (interaction.isButton() && interaction.customId.startsWith('send_dm:')) {
+  if (interaction.isButton() && interaction.customId.startsWith('dm_files:')) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     try {
-      const parts = interaction.customId.split(':');
-      const bIdx = Number(parts[1]);
-      const aIdx = Number(parts[2]);
-
-      const bannerItem = BANNERS[bIdx];
-      const avatarItem = AVATARS[aIdx];
-
-      if (!bannerItem || !avatarItem) {
-        await interaction.editReply({ content: 'Image selection was not found.' });
-        return;
-      }
+      const { b: bannerUrl, a: avatarUrl } = JSON.parse(
+        interaction.customId.slice('dm_files:'.length)
+      );
 
       const [bannerFile, avatarFile] = await Promise.all([
-        fetchImageAttachment(bannerItem.url, 'banner.png'),
-        fetchImageAttachment(avatarItem.url, 'avatar.png')
+        fetchImageAttachment(bannerUrl, 'banner.png'),
+        fetchImageAttachment(avatarUrl, 'avatar.png')
       ]);
 
+      // إرسال البنر والأفاتار في رسالتين منفصلتين على الخاص
       await interaction.user.send({ files: [bannerFile] });
       await interaction.user.send({ files: [avatarFile] });
 
@@ -184,9 +175,9 @@ client.on('interactionCreate', async (interaction) => {
         content: 'Sent banner and avatar separately to your DMs.'
       });
     } catch (error) {
-      console.error('DM send failed:', error);
+      console.error('DM send error:', error);
       await interaction.editReply({
-        content: 'Could not send to your DMs. Make sure DMs are open.'
+        content: 'Could not send images to your DMs. Make sure your DMs are open.'
       });
     }
     return;
@@ -196,43 +187,26 @@ client.on('interactionCreate', async (interaction) => {
   if (interaction.commandName !== 'setprofile') return;
 
   const targetChannel = interaction.options.getChannel('channel', true);
-  const bIdx = Number(interaction.options.getString('banner', true));
-  const aIdx = Number(interaction.options.getString('avatar', true));
-
-  const bannerItem = BANNERS[bIdx];
-  const avatarItem = AVATARS[aIdx];
-
-  if (!bannerItem || !avatarItem) {
-    await interaction.reply({
-      content: 'Selected banner or avatar is missing from the lists.',
-      flags: MessageFlags.Ephemeral
-    });
-    return;
-  }
+  const bannerAttachment = interaction.options.getAttachment('banner', true);
+  const avatarAttachment = interaction.options.getAttachment('avatar', true);
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
-    const buffer = await buildProfileCard(bannerItem.url, avatarItem.url);
+    const buffer = await buildProfileCard(bannerAttachment.url, avatarAttachment.url);
     const cardFile = new AttachmentBuilder(buffer, { name: 'profile-card.png' });
-
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`send_dm:${bIdx}:${aIdx}`)
-        .setLabel('s')
-        .setStyle(ButtonStyle.Secondary)
-    );
+    const row = createDmRow(bannerAttachment.url, avatarAttachment.url);
 
     await targetChannel.send({
       files: [cardFile],
-      components: [row]
+      components: row ? [row] : []
     });
 
     await interaction.editReply({ content: `Sent to <#${targetChannel.id}>.` });
   } catch (error) {
     console.error('setprofile error:', error);
     await interaction.editReply({
-      content: 'Failed to generate card. Check the image URLs in BANNERS and AVATARS.'
+      content: 'Failed to generate card. Please upload valid image files.'
     });
   }
 });
