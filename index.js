@@ -10,6 +10,7 @@ const {
 } = require("discord.js");
 
 const sharp = require("sharp");
+const sendImagesCommand = require("./sendimages.js");
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds]
@@ -17,27 +18,24 @@ const client = new Client({
 
 const profiles = new Map();
 
-// Register command
+// Register commands
 client.once("ready", async () => {
   console.log(`Bot Online: ${client.user.tag}`);
 
   try {
-    const command = new SlashCommandBuilder()
+    const profileCommand = new SlashCommandBuilder()
       .setName("profile")
       .setDescription("Create a profile design")
-
       .addAttachmentOption(option =>
         option.setName("banner")
           .setDescription("Choose banner")
           .setRequired(true)
       )
-
       .addAttachmentOption(option =>
         option.setName("avatar")
           .setDescription("Choose avatar")
           .setRequired(true)
       )
-
       .addChannelOption(option =>
         option.setName("channel")
           .setDescription("Choose channel")
@@ -45,20 +43,14 @@ client.once("ready", async () => {
           .setRequired(true)
       );
 
-    const commands = await client.application.commands.fetch();
-    const oldCommand = commands.find(c => c.name === "profile");
+    const commands = [
+      profileCommand.toJSON(),
+      sendImagesCommand.data.toJSON()
+    ];
 
-    if (oldCommand) {
-      await client.application.commands.edit(
-        oldCommand.id,
-        command.toJSON()
-      );
-    } else {
-      await client.application.commands.create(command.toJSON());
-    }
+    await client.application.commands.set(commands);
 
-    console.log("Profile command ready!");
-
+    console.log("All commands registered!");
   } catch (error) {
     console.error("Command Error:", error);
   }
@@ -66,6 +58,14 @@ client.once("ready", async () => {
 
 // Handle interactions
 client.on("interactionCreate", async interaction => {
+
+  // SEND IMAGES COMMAND
+  if (
+    interaction.isChatInputCommand() &&
+    interaction.commandName === "sendimages"
+  ) {
+    return sendImagesCommand.execute(interaction);
+  }
 
   // PROFILE COMMAND
   if (
@@ -90,7 +90,6 @@ client.on("interactionCreate", async interaction => {
         return interaction.editReply("Invalid channel!");
       }
 
-      // Download images
       const [bannerRes, avatarRes] = await Promise.all([
         fetch(banner.url),
         fetch(avatar.url)
@@ -112,10 +111,11 @@ client.on("interactionCreate", async interaction => {
         bannerBuffer.length > 10 * 1024 * 1024 ||
         avatarBuffer.length > 10 * 1024 * 1024
       ) {
-        return interaction.editReply("Images must be under 10 MB!");
+        return interaction.editReply(
+          "Images must be under 10 MB!"
+        );
       }
 
-      // Banner dimensions
       const metadata = await sharp(bannerBuffer).metadata();
       const width = metadata.width;
       const height = metadata.height;
@@ -124,12 +124,10 @@ client.on("interactionCreate", async interaction => {
         throw new Error("Invalid image dimensions");
       }
 
-      // Avatar size
       const size = Math.round(
         Math.min(width * 0.34, height * 0.5)
       );
 
-      // Circular avatar mask
       const mask = Buffer.from(`
         <svg width="${size}" height="${size}">
           <circle
@@ -141,7 +139,6 @@ client.on("interactionCreate", async interaction => {
         </svg>
       `);
 
-      // Create circular avatar
       const circularAvatar = await sharp(avatarBuffer)
         .resize(size, size, { fit: "cover" })
         .composite([
@@ -153,7 +150,6 @@ client.on("interactionCreate", async interaction => {
         .png()
         .toBuffer();
 
-      // Red minus badge
       const badgeSize = Math.round(size * 0.25);
 
       const redBadge = Buffer.from(`
@@ -177,7 +173,6 @@ client.on("interactionCreate", async interaction => {
         </svg>
       `);
 
-      // Avatar position
       const left = Math.round(width * 0.06);
       const top = Math.round(height * 0.39);
 
@@ -191,7 +186,6 @@ client.on("interactionCreate", async interaction => {
         height - badgeSize
       );
 
-      // Combine banner + avatar + red badge
       const combinedImage = await sharp(bannerBuffer)
         .composite([
           {
@@ -208,7 +202,6 @@ client.on("interactionCreate", async interaction => {
         .png()
         .toBuffer();
 
-      // Store original images
       const id = interaction.id;
 
       profiles.set(id, {
@@ -216,7 +209,6 @@ client.on("interactionCreate", async interaction => {
         avatar: avatarBuffer
       });
 
-      // S button
       const button = new ButtonBuilder()
         .setCustomId(`profile_${id}`)
         .setLabel("S")
@@ -225,7 +217,6 @@ client.on("interactionCreate", async interaction => {
       const row = new ActionRowBuilder()
         .addComponents(button);
 
-      // Send one combined image
       await channel.send({
         files: [{
           attachment: combinedImage,
@@ -234,11 +225,15 @@ client.on("interactionCreate", async interaction => {
         components: [row]
       });
 
-      await interaction.editReply("Profile posted successfully!");
+      await interaction.editReply(
+        "Profile posted successfully!"
+      );
 
     } catch (error) {
       console.error("Profile Error:", error);
-      await interaction.editReply("Failed to create profile!");
+      await interaction.editReply(
+        "Failed to create profile!"
+      );
     }
   }
 
@@ -261,7 +256,6 @@ client.on("interactionCreate", async interaction => {
     try {
       const dm = await interaction.user.createDM();
 
-      // Send banner separately
       await dm.send({
         files: [{
           attachment: data.banner,
@@ -269,7 +263,6 @@ client.on("interactionCreate", async interaction => {
         }]
       });
 
-      // Send avatar separately
       await dm.send({
         files: [{
           attachment: data.avatar,
