@@ -1,25 +1,19 @@
 
 const {
-  Client,
-  GatewayIntentBits,
   SlashCommandBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ActionRowBuilder
+  ActionRowBuilder,
+  ChannelType
 } = require("discord.js");
-
-const client = new Client({
-  intents: [GatewayIntentBits.Guilds]
-});
 
 const profiles = new Map();
 
+// Register profile command
 client.once("ready", async () => {
-  console.log(`Online: ${client.user.tag}`);
-
   const command = new SlashCommandBuilder()
     .setName("profile")
-    .setDescription("Post banner and avatar")
+    .setDescription("Post profile images")
     .addAttachmentOption(o =>
       o.setName("banner")
         .setDescription("Choose banner")
@@ -28,16 +22,23 @@ client.once("ready", async () => {
       o.setName("avatar")
         .setDescription("Choose avatar")
         .setRequired(true))
-    .addStringOption(o =>
-      o.setName("letter")
-        .setDescription("Button letter")
-        .setRequired(true)
-        .setMaxLength(20));
+    .addChannelOption(o =>
+      o.setName("channel")
+        .setDescription("Choose where to post")
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true));
 
-  await client.application.commands.create(command);
-  console.log("Profile command registered!");
+  const commands = await client.application.commands.fetch();
+  const old = commands.find(c => c.name === "profile");
+
+  if (old) {
+    await client.application.commands.edit(old.id, command);
+  } else {
+    await client.application.commands.create(command);
+  }
 });
 
+// Profile interactions
 client.on("interactionCreate", async interaction => {
 
   if (interaction.isChatInputCommand() &&
@@ -47,7 +48,7 @@ client.on("interactionCreate", async interaction => {
 
     const banner = interaction.options.getAttachment("banner");
     const avatar = interaction.options.getAttachment("avatar");
-    const letter = interaction.options.getString("letter");
+    const channel = interaction.options.getChannel("channel");
 
     if (!banner.contentType?.startsWith("image/") ||
         !avatar.contentType?.startsWith("image/")) {
@@ -63,21 +64,23 @@ client.on("interactionCreate", async interaction => {
 
     const button = new ButtonBuilder()
       .setCustomId(`profile_${id}`)
-      .setLabel(letter)
+      .setLabel("S")
       .setStyle(ButtonStyle.Secondary);
 
-    await interaction.channel.send({
-      files: [banner.url]
+    const row = new ActionRowBuilder()
+      .addComponents(button);
+
+    await channel.send({
+      files: [banner.url],
+      components: [row]
     });
 
-    await interaction.channel.send({
+    await channel.send({
       files: [avatar.url],
-      components: [
-        new ActionRowBuilder().addComponents(button)
-      ]
+      components: [row]
     });
 
-    await interaction.editReply("Profile posted!");
+    await interaction.editReply("Images posted successfully!");
   }
 
   if (interaction.isButton() &&
@@ -99,16 +102,8 @@ client.on("interactionCreate", async interaction => {
       await dm.send({ files: [data.avatar] });
 
       await interaction.editReply("Check your DMs!");
-    } catch (error) {
+    } catch {
       await interaction.editReply("Enable DMs and try again!");
     }
   }
 });
-
-const token = process.env.TOKEN || process.env.DISCORD_TOKEN;
-
-if (!token) {
-  throw new Error("Bot token environment variable is missing!");
-}
-
-client.login(token);
