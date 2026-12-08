@@ -17,7 +17,7 @@ const {
 const TOKEN = process.env.TOKEN;
 
 if (!TOKEN) {
-  console.error("خطأ: أضف TOKEN في متغيرات Railway");
+  console.error("خطأ: أضف TOKEN في Railway Variables");
   process.exit(1);
 }
 
@@ -29,11 +29,11 @@ const sessions = new Map();
 
 const command = new SlashCommandBuilder()
   .setName("saif")
-  .setDescription("إنشاء رومات جديدة بأسماء تختارها")
+  .setDescription("إنشاء رومات بنفس الاسم وإرسال رسالة داخلها")
   .addIntegerOption(option =>
     option
-      .setName("العدد")
-      .setDescription("كم روم تبي تنشئ؟")
+      .setName("number")
+      .setDescription("عدد الرومات")
       .setMinValue(1)
       .setMaxValue(100)
       .setRequired(true)
@@ -50,7 +50,7 @@ client.once("ready", async () => {
       { body: [command.toJSON()] }
     );
 
-    console.log("تم تسجيل أمر /saif بنجاح");
+    console.log("تم تسجيل أمر /saif");
   } catch (error) {
     console.error("خطأ تسجيل الأمر:", error);
   }
@@ -60,7 +60,7 @@ client.on("interactionCreate", async interaction => {
   try {
     if (!interaction.inGuild()) return;
 
-    // أمر إنشاء الرومات
+    // تشغيل الأمر
     if (
       interaction.isChatInputCommand() &&
       interaction.commandName === "saif"
@@ -69,42 +69,51 @@ client.on("interactionCreate", async interaction => {
         PermissionsBitField.Flags.ManageChannels
       )) {
         return interaction.reply({
-          content: "❌ تحتاج صلاحية إدارة القنوات لاستخدام الأمر.",
+          content: "❌ تحتاج صلاحية إدارة القنوات.",
           ephemeral: true
         });
       }
 
-      const number = interaction.options.getInteger("العدد");
+      const number = interaction.options.getInteger("number");
 
       const modal = new ModalBuilder()
-        .setCustomId(`saif_names_${number}`)
-        .setTitle("أسماء الرومات");
+        .setCustomId(`saif_form_${number}`)
+        .setTitle("إعداد الرومات");
 
-      const input = new TextInputBuilder()
-        .setCustomId("names")
-        .setLabel("اكتب أسماء الرومات وافصل بينها بفواصل")
-        .setPlaceholder("عام، شات، صور، ألعاب")
+      const nameInput = new TextInputBuilder()
+        .setCustomId("room_name")
+        .setLabel("اسم جميع الرومات")
+        .setPlaceholder("مثال: saif")
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(100)
+        .setRequired(true);
+
+      const messageInput = new TextInputBuilder()
+        .setCustomId("room_message")
+        .setLabel("الرسالة داخل كل روم")
+        .setPlaceholder("اكتب الرسالة التي تريد إرسالها")
         .setStyle(TextInputStyle.Paragraph)
-        .setMaxLength(4000)
+        .setMaxLength(2000)
         .setRequired(true);
 
       modal.addComponents(
-        new ActionRowBuilder().addComponents(input)
+        new ActionRowBuilder().addComponents(nameInput),
+        new ActionRowBuilder().addComponents(messageInput)
       );
 
       return interaction.showModal(modal);
     }
 
-    // استقبال أسماء الرومات
+    // استقبال الاسم والرسالة
     if (
       interaction.isModalSubmit() &&
-      interaction.customId.startsWith("saif_names_")
+      interaction.customId.startsWith("saif_form_")
     ) {
       if (!interaction.memberPermissions.has(
         PermissionsBitField.Flags.ManageChannels
       )) {
         return interaction.reply({
-          content: "❌ ليس لديك صلاحية إدارة القنوات.",
+          content: "❌ تحتاج صلاحية إدارة القنوات.",
           ephemeral: true
         });
       }
@@ -113,49 +122,38 @@ client.on("interactionCreate", async interaction => {
         interaction.customId.split("_").pop()
       );
 
-      const names = interaction.fields
-        .getTextInputValue("names")
-        .split(/[,\n،]/)
-        .map(name => name.trim())
-        .filter(Boolean);
+      const roomName = interaction.fields
+        .getTextInputValue("room_name")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "-");
 
-      if (names.length !== number) {
-        return interaction.reply({
-          content: `❌ طلبت ${number} روم، لكن كتبت ${names.length} اسم. اكتب العدد الصحيح.`,
-          ephemeral: true
-        });
-      }
-
-      if (names.some(name => name.length > 100)) {
-        return interaction.reply({
-          content: "❌ اسم الروم يجب ألا يتجاوز 100 حرف.",
-          ephemeral: true
-        });
-      }
+      const roomMessage = interaction.fields
+        .getTextInputValue("room_message");
 
       sessions.set(interaction.user.id, {
         guildId: interaction.guildId,
-        names
+        number,
+        roomName,
+        roomMessage
       });
 
       const menu = new StringSelectMenuBuilder()
-        .setCustomId("saif_delete_choice")
+        .setCustomId("saif_old_rooms")
         .setPlaceholder("اختر ماذا تريد للرومات القديمة")
         .addOptions(
           {
-            label: "حذف الرومات النصية القديمة",
-            value: "delete",
-            description: "حذف الرومات النصية الحالية مباشرة"
+            label: "الاحتفاظ بالرومات القديمة",
+            value: "keep"
           },
           {
-            label: "الاحتفاظ بالرومات القديمة",
-            value: "keep",
-            description: "إنشاء الرومات الجديدة دون حذف القديم"
+            label: "حذف الرومات النصية القديمة",
+            value: "delete"
           }
         );
 
       return interaction.reply({
-        content: "📌 هل تريد حذف الرومات النصية القديمة؟",
+        content: "هل تريد الاحتفاظ بالرومات القديمة أو حذفها؟",
         components: [
           new ActionRowBuilder().addComponents(menu)
         ],
@@ -166,13 +164,13 @@ client.on("interactionCreate", async interaction => {
     // تنفيذ الاختيار
     if (
       interaction.isStringSelectMenu() &&
-      interaction.customId === "saif_delete_choice"
+      interaction.customId === "saif_old_rooms"
     ) {
       if (!interaction.memberPermissions.has(
         PermissionsBitField.Flags.ManageChannels
       )) {
         return interaction.reply({
-          content: "❌ ليس لديك صلاحية إدارة القنوات.",
+          content: "❌ تحتاج صلاحية إدارة القنوات.",
           ephemeral: true
         });
       }
@@ -186,16 +184,18 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
-      await interaction.deferUpdate();
+      await interaction.update({
+        content: "⏳ جاري تنفيذ العملية...",
+        components: []
+      });
 
       const guild = interaction.guild;
-      const choice = interaction.values[0];
-
       let deleted = 0;
       let created = 0;
+      let sent = 0;
 
-      // حذف الرومات النصية القديمة
-      if (choice === "delete") {
+      // حذف الرومات النصية القديمة عند الاختيار
+      if (interaction.values[0] === "delete") {
         const channels = await guild.channels.fetch();
 
         for (const channel of channels.values()) {
@@ -207,32 +207,35 @@ client.on("interactionCreate", async interaction => {
               await channel.delete("طلب عبر أمر saif");
               deleted++;
             } catch (error) {
-              console.error(
-                "تعذر حذف روم:",
-                channel.name,
-                error.message
-              );
+              console.error("تعذر حذف روم:", error.message);
             }
           }
         }
       }
 
-      // إنشاء الرومات الجديدة
-      for (const name of session.names) {
+      // إنشاء الرومات وإرسال الرسالة
+      for (let i = 0; i < session.number; i++) {
         try {
-          await guild.channels.create({
-            name: name,
+          const channel = await guild.channels.create({
+            name: session.roomName,
             type: ChannelType.GuildText,
             reason: "إنشاء عبر أمر saif"
           });
 
           created++;
+
+          try {
+            await channel.send({
+              content: session.roomMessage,
+              allowedMentions: { parse: [] }
+            });
+            sent++;
+          } catch (error) {
+            console.error("تعذر إرسال الرسالة:", error.message);
+          }
+
         } catch (error) {
-          console.error(
-            "تعذر إنشاء روم:",
-            name,
-            error.message
-          );
+          console.error("تعذر إنشاء روم:", error.message);
         }
       }
 
@@ -240,17 +243,17 @@ client.on("interactionCreate", async interaction => {
 
       return interaction.editReply({
         content:
-          `✅ انتهى التنفيذ!\n` +
+          `✅ انتهت العملية!\n` +
           `🗑️ الرومات المحذوفة: ${deleted}\n` +
-          `📁 الرومات الجديدة: ${created} من ${session.names.length}`,
-        components: []
+          `📁 الرومات الجديدة: ${created}\n` +
+          `💬 الرسائل المرسلة: ${sent}`
       });
     }
 
   } catch (error) {
-    console.error("حدث خطأ:", error);
+    console.error("خطأ:", error);
 
-    const message = "❌ حدث خطأ. تأكد من صلاحيات البوت.";
+    const message = "❌ حدث خطأ، تأكد من صلاحيات البوت.";
 
     if (interaction.replied || interaction.deferred) {
       await interaction.followUp({
