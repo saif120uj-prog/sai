@@ -19,35 +19,35 @@ if (!token) {
   process.exit(1);
 }
 
-const assetStore = new Map();
-let assetCounter = 0;
+const mediaStore = new Map();
+let mediaCounter = 0;
 
-function createDmRow(bannerUrl, avatarUrl) {
-  assetCounter += 1;
-  const id = String(assetCounter);
-  assetStore.set(id, { bannerUrl, avatarUrl });
+function buildSaveButtonRow(bannerUrl, avatarUrl) {
+  mediaCounter += 1;
+  const id = String(mediaCounter);
+  mediaStore.set(id, { bannerUrl, avatarUrl });
 
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`dm_files:${id}`)
+      .setCustomId(`s_dm:${id}`)
       .setLabel('s')
       .setStyle(ButtonStyle.Secondary)
   );
 }
 
-async function fetchImageAttachment(url, filename) {
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} loading ${filename}`);
+async function toFileAttachment(url, filename) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${filename}: HTTP ${response.status}`);
   }
-  const buffer = Buffer.from(await res.arrayBuffer());
+  const buffer = Buffer.from(await response.arrayBuffer());
   return new AttachmentBuilder(buffer, { name: filename });
 }
 
 const commands = [
   new SlashCommandBuilder()
     .setName('setprofile')
-    .setDescription('Upload banner and avatar and post them with button s')
+    .setDescription('Upload banner and avatar files from your device with button s')
     .addChannelOption((option) =>
       option
         .setName('channel')
@@ -58,11 +58,11 @@ const commands = [
     .addAttachmentOption((option) =>
       option
         .setName('banner')
-        .setDescription('Upload banner image')
+        .setDescription('Select banner file from your device')
         .setRequired(true)
     )
     .addAttachmentOption((option) =>
       option
         .setName('avatar')
-        .setDescription('Upload avatar image')
-        .
+        .setDescription('Select avatar file from your device')
+        .setRequired(true
