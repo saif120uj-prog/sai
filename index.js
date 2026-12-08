@@ -20,33 +20,19 @@ if (!token) {
   process.exit(1);
 }
 
-// Add up to 25 banner choices here
+// Put your own banners here (up to 25)
 const BANNERS = [
-  {
-    name: 'Banner 1',
-    url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=1000&auto=format&fit=crop'
-  },
-  {
-    name: 'Banner 2',
-    url: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=1000&auto=format&fit=crop'
-  }
+  // { name: '1', url: 'YOUR_BANNER_URL_HERE' },
 ];
 
-// Add up to 25 avatar choices here
+// Put your own avatars here (up to 25)
 const AVATARS = [
-  {
-    name: 'Avatar 1',
-    url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600&auto=format&fit=crop'
-  },
-  {
-    name: 'Avatar 2',
-    url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=600&auto=format&fit=crop'
-  }
+  // { name: '1', url: 'YOUR_AVATAR_URL_HERE' },
 ];
 
 function toChoices(list) {
   return list.slice(0, 25).map((item, idx) => ({
-    name: item.name,
+    name: String(item.name),
     value: String(idx)
   }));
 }
@@ -57,19 +43,15 @@ async function buildProfileCard(bannerUrl, avatarUrl) {
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
 
-  // Dark base background
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 0, width, height);
 
-  // Top banner
   const bannerImg = await loadImage(bannerUrl);
   ctx.drawImage(bannerImg, 0, 0, width, 340);
 
-  // Lower dark section
   ctx.fillStyle = '#060608';
   ctx.fillRect(0, 340, width, 180);
 
-  // Circular avatar with dark border ring
   const avatarRadius = 92;
   const avatarCenterX = 155;
   const avatarCenterY = 335;
@@ -95,7 +77,6 @@ async function buildProfileCard(bannerUrl, avatarUrl) {
   );
   ctx.restore();
 
-  // Do-not-disturb red badge on bottom-right of avatar
   const badgeX = avatarCenterX + 62;
   const badgeY = avatarCenterY + 62;
 
@@ -127,7 +108,7 @@ async function fetchImageAttachment(url, filename) {
 const commands = [
   new SlashCommandBuilder()
     .setName('setprofile')
-    .setDescription('Pick banner and avatar from lists and post card to a channel')
+    .setDescription('Pick banner and avatar from your list and post card to a channel')
     .addChannelOption((option) =>
       option
         .setName('channel')
@@ -138,7 +119,7 @@ const commands = [
     .addStringOption((option) => {
       option
         .setName('banner')
-        .setDescription('Choose banner from list')
+        .setDescription('Choose banner')
         .setRequired(true);
       const choices = toChoices(BANNERS);
       if (choices.length > 0) option.addChoices(...choices);
@@ -147,7 +128,7 @@ const commands = [
     .addStringOption((option) => {
       option
         .setName('avatar')
-        .setDescription('Choose avatar from list')
+        .setDescription('Choose avatar')
         .setRequired(true);
       const choices = toChoices(AVATARS);
       if (choices.length > 0) option.addChoices(...choices);
