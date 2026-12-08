@@ -135,4 +135,52 @@ const client = new Client({
 });
 
 client.once('ready', async () => {
-  console
+  console.log(`Logged in as ${client.user.tag}`);
+  const rest = new REST({ version: '10' }).setToken(token);
+
+  try {
+    await rest.put(Routes.applicationCommands(client.user.id), {
+      body: commands
+    });
+    console.log('Slash command /setprofile registered.');
+  } catch (error) {
+    console.error('Failed to register command:', error);
+  }
+});
+
+client.on('interactionCreate', async (interaction) => {
+  if (interaction.isButton() && interaction.customId.startsWith('dm_files:')) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+    try {
+      const id = interaction.customId.slice('dm_files:'.length);
+      const entry = assetStore.get(id);
+
+      if (!entry?.bannerUrl || !entry?.avatarUrl) {
+        await interaction.editReply({
+          content: 'Button expired after restart. Run /setprofile again.'
+        });
+        return;
+      }
+
+      const [bannerFile, avatarFile] = await Promise.all([
+        fetchImageAttachment(entry.bannerUrl, 'banner.png'),
+        fetchImageAttachment(entry.avatarUrl, 'avatar.png')
+      ]);
+
+      await interaction.user.send({ files: [bannerFile] });
+      await interaction.user.send({ files: [avatarFile] });
+
+      await interaction.editReply({
+        content: 'Sent banner and avatar separately to your DMs.'
+      });
+    } catch (error) {
+      console.error('DM send error:', error);
+      await interaction.editReply({
+        content: 'Could not send images to your DMs. Make sure your DMs are open.'
+      });
+    }
+    return;
+  }
+
+  if (!interaction.isChatInputCommand()) return;
