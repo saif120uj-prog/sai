@@ -17,7 +17,7 @@ const {
 const TOKEN = process.env.TOKEN;
 
 if (!TOKEN) {
-  console.error("يرجى إضافة TOKEN في Railway Variables");
+  console.error("Missing TOKEN in Railway Variables");
   process.exit(1);
 }
 
@@ -27,9 +27,12 @@ const client = new Client({
 
 const sessions = new Map();
 
+const sleep = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
+
 const command = new SlashCommandBuilder()
   .setName("saif")
-  .setDescription("إنشاء رومات بنفس الاسم")
+  .setDescription("إنشاء رومات جديدة")
   .addIntegerOption(option =>
     option
       .setName("number")
@@ -40,7 +43,7 @@ const command = new SlashCommandBuilder()
   );
 
 client.once("ready", async () => {
-  console.log(`تم تشغيل البوت: ${client.user.tag}`);
+  console.log(`Bot online: ${client.user.tag}`);
 
   try {
     const rest = new REST({ version: "10" }).setToken(TOKEN);
@@ -50,7 +53,7 @@ client.once("ready", async () => {
       { body: [command.toJSON()] }
     );
 
-    console.log("تم تسجيل /saif");
+    console.log("/saif command registered");
   } catch (error) {
     console.error(error);
   }
@@ -90,7 +93,7 @@ client.on("interactionCreate", async interaction => {
       const messageInput = new TextInputBuilder()
         .setCustomId("room_message")
         .setLabel("الرسالة داخل كل روم")
-        .setPlaceholder("اكتب رسالتك هنا")
+        .setPlaceholder("اكتب الرسالة هنا")
         .setStyle(TextInputStyle.Paragraph)
         .setMaxLength(2000)
         .setRequired(true);
@@ -107,15 +110,6 @@ client.on("interactionCreate", async interaction => {
       interaction.isModalSubmit() &&
       interaction.customId.startsWith("saif_form_")
     ) {
-      if (!interaction.memberPermissions.has(
-        PermissionsBitField.Flags.ManageChannels
-      )) {
-        return interaction.reply({
-          content: "❌ لا تملك صلاحية إدارة القنوات.",
-          ephemeral: true
-        });
-      }
-
       const number = Number(
         interaction.customId.split("_").pop()
       );
@@ -151,7 +145,7 @@ client.on("interactionCreate", async interaction => {
         );
 
       return interaction.reply({
-        content: "هل تريد الاحتفاظ بالرومات القديمة؟",
+        content: "وش تبي تسوي بالرومات القديمة؟",
         components: [
           new ActionRowBuilder().addComponents(menu)
         ],
@@ -167,7 +161,7 @@ client.on("interactionCreate", async interaction => {
         PermissionsBitField.Flags.ManageChannels
       )) {
         return interaction.reply({
-          content: "❌ لا تملك صلاحية إدارة القنوات.",
+          content: "❌ تحتاج صلاحية إدارة القنوات.",
           ephemeral: true
         });
       }
@@ -176,13 +170,13 @@ client.on("interactionCreate", async interaction => {
 
       if (!session || session.guildId !== interaction.guildId) {
         return interaction.update({
-          content: "انتهت الجلسة. استخدم /saif مجدداً.",
+          content: "انتهت الجلسة، استخدم /saif من جديد.",
           components: []
         });
       }
 
       await interaction.update({
-        content: "⏳ جاري تنفيذ العملية...",
+        content: "⏳ جاري التنفيذ، انتظر...",
         components: []
       });
 
@@ -190,7 +184,9 @@ client.on("interactionCreate", async interaction => {
       let deleted = 0;
       let created = 0;
       let sent = 0;
+      let failed = 0;
 
+      // حذف الرومات النصية القديمة بالتتابع
       if (interaction.values[0] === "delete") {
         const channels = await guild.channels.fetch();
 
@@ -200,21 +196,24 @@ client.on("interactionCreate", async interaction => {
             channel.type === ChannelType.GuildText
           ) {
             try {
-              await channel.delete("طلب عبر أمر saif");
+              await channel.delete("Requested through /saif");
               deleted++;
+              await sleep(1200);
             } catch (error) {
-              console.error("فشل الحذف:", error.message);
+              failed++;
+              console.error("Delete error:", error.message);
             }
           }
         }
       }
 
+      // إنشاء الرومات الجديدة وإرسال الرسالة
       for (let i = 0; i < session.number; i++) {
         try {
           const channel = await guild.channels.create({
             name: session.roomName,
             type: ChannelType.GuildText,
-            reason: "إنشاء عبر أمر saif"
+            reason: "Created through /saif"
           });
 
           created++;
@@ -227,14 +226,17 @@ client.on("interactionCreate", async interaction => {
                 repliedUser: false
               }
             });
-
             sent++;
           } catch (error) {
-            console.error("فشل إرسال الرسالة:", error.message);
+            failed++;
+            console.error("Message error:", error.message);
           }
 
+          await sleep(1200);
+
         } catch (error) {
-          console.error("فشل إنشاء الروم:", error.message);
+          failed++;
+          console.error("Create error:", error.message);
         }
       }
 
@@ -245,14 +247,15 @@ client.on("interactionCreate", async interaction => {
           `✅ انتهى التنفيذ!\n` +
           `🗑️ المحذوف: ${deleted}\n` +
           `📁 المنشأ: ${created}\n` +
-          `💬 الرسائل المرسلة: ${sent}`
+          `💬 الرسائل المرسلة: ${sent}\n` +
+          `⚠️ العمليات الفاشلة: ${failed}`
       });
     }
 
   } catch (error) {
-    console.error("خطأ:", error);
+    console.error(error);
 
-    const message = "❌ حدث خطأ. تحقق من صلاحيات البوت.";
+    const message = "حدث خطأ، تحقق من صلاحيات البوت.";
 
     if (interaction.replied || interaction.deferred) {
       await interaction.followUp({
