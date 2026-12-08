@@ -1,18 +1,25 @@
 
 const {
+  Client,
+  GatewayIntentBits,
   SlashCommandBuilder,
   ButtonBuilder,
   ButtonStyle,
   ActionRowBuilder
 } = require("discord.js");
 
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds]
+});
+
 const profiles = new Map();
 
-// Register /profile
 client.once("ready", async () => {
+  console.log(`Online: ${client.user.tag}`);
+
   const command = new SlashCommandBuilder()
     .setName("profile")
-    .setDescription("Send banner and avatar to DMs")
+    .setDescription("Post banner and avatar")
     .addAttachmentOption(o =>
       o.setName("banner")
         .setDescription("Choose banner")
@@ -23,23 +30,14 @@ client.once("ready", async () => {
         .setRequired(true))
     .addStringOption(o =>
       o.setName("letter")
-        .setDescription("Button text")
+        .setDescription("Button letter")
         .setRequired(true)
         .setMaxLength(20));
 
-  const commands = await client.application.commands.fetch();
-  const existing = commands.find(c => c.name === "profile");
-
-  if (existing) {
-    await client.application.commands.edit(existing.id, command);
-  } else {
-    await client.application.commands.create(command);
-  }
-
-  console.log("Profile command ready!");
+  await client.application.commands.create(command);
+  console.log("Profile command registered!");
 });
 
-// Handle command and button
 client.on("interactionCreate", async interaction => {
 
   if (interaction.isChatInputCommand() &&
@@ -79,7 +77,7 @@ client.on("interactionCreate", async interaction => {
       ]
     });
 
-    await interaction.editReply("Images posted!");
+    await interaction.editReply("Profile posted!");
   }
 
   if (interaction.isButton() &&
@@ -101,8 +99,16 @@ client.on("interactionCreate", async interaction => {
       await dm.send({ files: [data.avatar] });
 
       await interaction.editReply("Check your DMs!");
-    } catch {
+    } catch (error) {
       await interaction.editReply("Enable DMs and try again!");
     }
   }
 });
+
+const token = process.env.TOKEN || process.env.DISCORD_TOKEN;
+
+if (!token) {
+  throw new Error("Bot token environment variable is missing!");
+}
+
+client.login(token);
